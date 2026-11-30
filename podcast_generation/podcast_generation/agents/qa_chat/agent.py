@@ -6,7 +6,7 @@ from langchain_openrouter import ChatOpenRouter
 from langgraph.config import get_config
 
 from ..models import CHAT_MODEL, track, FALLBACK_MODEL
-from .state import QAChatAgentState
+from .guardrail import check_grounding
 from .tools import QAChatAgentTools
 
 SYSTEM_PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
@@ -39,10 +39,10 @@ def build_qa_chat_agent(model, checkpointer):
     return track(create_agent(
         model,
         tools=all_tools,
-        state_schema=QAChatAgentState,
         system_prompt=SYSTEM_PROMPT,
         middleware=[
             _prompt_with_context,
+            check_grounding,
             ModelFallbackMiddleware(
                 first_model=build_qa_chat_model(FALLBACK_MODEL)
             )

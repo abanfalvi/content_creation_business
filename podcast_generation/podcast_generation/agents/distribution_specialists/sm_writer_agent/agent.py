@@ -1,6 +1,6 @@
 # Agent that writes the text content, generates the image and edits it in Canva
 
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 from ..mcp import get_canva_mcp
 from .tools import SMWriterAgentTools
 from ...models import SM_WRITER_MODEL, COMPRESSOR_MODEL, track
@@ -43,7 +43,7 @@ async def build_sm_writer_agent():
         state_schema=SMWriterState,
         middleware=[
             FilesystemFileSearchMiddleware(
-                root_path=str(DATA_DIR),
+                root_path=str(data_store.local_root()),
                 use_ripgrep=True,
             ),
             SummarizationMiddleware(model=compressor_model, trigger=("tokens", 30000), keep=("messages", 8)),

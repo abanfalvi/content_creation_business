@@ -7,6 +7,7 @@ import threading
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from podcast_generation import data_store
 from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.book_preprocessing import source_meta, video
 from podcast_generation.book_preprocessing.pipeline import preprocess_book, preprocess_video, reindex_source
@@ -136,6 +137,7 @@ def ingest(slug: str) -> None:
         def on_stage(stage: str) -> None:
             db.update("sources", "slug", slug, stage=stage)
 
+        data_store.sync_down()  # ingestion reads the store's existing files through its local view
         try:
             if src["kind"] == "youtube":
                 asyncio.run(preprocess_video(src["title"], src["url"], src["author"], src["duration"], on_stage=on_stage))
@@ -147,6 +149,10 @@ def ingest(slug: str) -> None:
         else:
             # A short transcript is read whole, so it has no chunks to search and no digest.
             db.update("sources", "slug", slug, status="ready", stage="", error="", indexed=int(source_meta.is_indexed(slug)))
+            (UPLOAD_DIR / f"{slug}.pdf").unlink(missing_ok=True)
+            db.update("sources", "slug", slug, pdf_path="")
+        finally:
+            data_store.sync_up()  # parsed text and metadata written to the local view land in the store
 
 
 def stale_sources() -> list[dict]:

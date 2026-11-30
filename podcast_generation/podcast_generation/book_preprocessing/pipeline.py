@@ -14,8 +14,8 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
+from podcast_generation import data_store
 from podcast_generation.agents.content_specialists.utils import get_book_path
-from podcast_generation.settings import DATA_DIR
 
 from .chunking import chunk_document
 from .index_version import INDEX_VERSION
@@ -36,7 +36,7 @@ async def preprocess_book(
     Blocking calls (embeddings) run inline, so call this from a worker thread.
     """
     slug = get_book_path(title)
-    book_dir = DATA_DIR / slug
+    book_dir = data_store.local_path(slug)
     book_dir.mkdir(parents=True, exist_ok=True)
     md_path = book_file(slug)
     # A text left by a video that had this slug is not this book's text.

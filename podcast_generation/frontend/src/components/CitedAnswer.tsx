@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Citation } from '../api'
+import { mathRehypePlugins, mathRemarkPlugins } from '../markdownMath'
 
 const MARKER = /\[\[([^[\]]+)\]\]/g
 // A marker the model is still typing ("[[1a2b", "[[1a2b]"), or the first bracket of one.
@@ -59,7 +60,7 @@ export default function CitedAnswer({ text, sources, streaming }: Props) {
 
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{body}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm, ...mathRemarkPlugins]} rehypePlugins={mathRehypePlugins} components={components}>{body}</ReactMarkdown>
     </div>
   )
 }

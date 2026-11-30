@@ -9,7 +9,8 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from podcast_generation.services import chat, formats, generation, notebooks, preferences, sources
+from podcast_generation import data_store
+from podcast_generation.services import chat, formats, generation, notebooks, preferences, sources, reports
 
 router = APIRouter(prefix="/api")
 
@@ -191,8 +192,7 @@ async def send_message(session_id: str, body: ChatRequest, request: Request):
     unindexed = [s for s in slugs if not ready[s]["indexed"]]  # short transcripts: no search, the whole text is read
 
     chat.touch_session(session_id)
-    spawn(chat.name_session(session_id, body.message))  # a fresh chat is named after its first message
-    engine = _engine(request)
+    engine = _engine(request)  # a fresh chat is named when the turn ends, from the question and the agent's answer
 
     async def events():
         async for event in engine.stream(session_id, body.message, [ready[s] for s in slugs], session["notebook_id"], unindexed):
@@ -273,11 +273,22 @@ async def decide(job_id: str, body: DecisionRequest):
     return generation.describe(job)
 
 
+def _stored_file(path_str: str) -> Path:
+    """A local file for a stored path, pulling it from the bucket when the local view lacks it."""
+    p = Path(path_str)
+    if p.is_file():
+        return p
+    rel = data_store.relpath(p)
+    if data_store.exists(rel):
+        return data_store.ensure_local(rel)
+    return p
+
+
 @router.get("/jobs/{job_id}/audio")
 def job_audio(job_id: str):
     """The audio the job is waiting for approval on."""
     gate = (generation.get_job(job_id) or {}).get("gate") or {}
-    path = Path(gate.get("audio_path") or "")
+    path = _stored_file(gate.get("audio_path") or "")
     if not path.is_file():
         raise HTTPException(404, "No audio to review for this job.")
     return FileResponse(path, media_type="audio/mpeg")
@@ -306,6 +317,52 @@ def delete_episode(episode_id: str):
 @router.get("/episodes/{episode_id}/audio")
 def episode_audio(episode_id: str):
     episode = generation.get_episode(episode_id)
-    if episode is None or not Path(episode["audio_path"]).is_file():
+    if episode is None:
         raise HTTPException(404, "No audio for this episode.")
-    return FileResponse(episode["audio_path"], media_type="audio/mpeg")
+    path = _stored_file(episode["audio_path"])
+    if not path.is_file():
+        raise HTTPException(404, "No audio for this episode.")
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+# --- reports ----------------------------------------------------------------------
+
+def _report(row: dict) -> dict:
+    """A report as the list shows it: everything but its content."""
+    return {
+        "id": row["id"], "title": row["title"], "format": row["format"], "status": row["status"],
+        "error": row["error"], "source_slugs": row["source_slugs"], "created_at": row["created_at"],
+    }
+
+
+@router.get("/reports-formats")
+def list_report_formats():
+    """The report formats a report can be made in (no agent instructions: just what the UI shows)."""
+    return reports.list_report_formats()
+
+
+@router.get("/notebooks/{notebook_id}/reports")
+def list_reports(notebook_id: str):
+    notebooks.require_notebook(notebook_id)
+    return [_report(r) for r in reports.list_reports(notebook_id)]
+
+
+@router.post("/notebooks/{notebook_id}/reports", status_code=202)
+async def create_report(notebook_id: str, body: GenerateRequest):
+    """Start a report from the selected sources. It is written in the background: poll the list for its status."""
+    slugs = body.source_slugs or ([body.source_slug] if body.source_slug else [])
+    row, fmt, instructions, description = reports.start_report(notebook_id, slugs, body.format, body.instructions, body.format_description)
+    spawn(reports.run_report(row["id"], fmt, instructions, description))
+    return _report(row)
+
+
+@router.get("/reports/{report_id}")
+def get_report(report_id: str):
+    """One report with its content (markdown)."""
+    row = reports.require_report(report_id)
+    return {**_report(row), "content": row["content"]}
+
+
+@router.delete("/reports/{report_id}", status_code=204)
+def delete_report(report_id: str):
+    reports.delete_report(report_id)

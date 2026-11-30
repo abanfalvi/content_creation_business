@@ -3,11 +3,11 @@
 A multi-agent pipeline that turns a source (a PDF or a YouTube video) into a finished podcast episode, wrapped in a web app
 (**Level Up Lab**). You add sources; the app ingests them, lets you chat with the ones you select, and
 generates episodes: it invents an expert persona to "interview", plans and writes a two-voice script, checks
-that script against the source, then synthesises and edits the audio. A human approves the script and the final audio; everything else runs on its own.
+that script against the source, then synthesises and edits the audio. A human approves the script; the audio engineer scores the finished audio on a rubric itself and the average decides whether it ships. Everything else runs on its own.
 
 - **Sources** (left): add PDFs (upload or drag and drop) or YouTube videos (paste a link). They are processed automatically; tick the ones you want to work with.
 - **Chat** (middle): ask questions about the ticked sources, with the supporting passages shown. Start as many chats as you like.
-- **Studio** (right): *Generate podcast* for the ticked sources (you approve the script, then the audio). Tick one source for an
+- **Studio** (right): *Generate podcast* for the ticked sources (you approve the script; the audio is rubric-scored automatically). Tick one source for an
   episode about it, or several for **one combined episode** that draws on all of them.
 
 Built on [LangGraph](https://github.com/langchain-ai/langgraph) / [LangChain](https://github.com/langchain-ai/langchain).
@@ -22,8 +22,8 @@ Every model call is routed through [OpenRouter](https://openrouter.ai/) and trac
          chunk       Expert Profile Builder              Audio Engineer
          embed       Script Planner  ─► plan w/ citations  rubric score
          digest      Script Drafter  ◄─ 3 evaluators       │
-                          │                               human gate
-                     human gate (approve script)          (approve audio)
+                          │                               avg >= 4?
+                     human gate (approve script)          (else edit again)
                           │                                    │
                           └──────── approved runs become lessons ──► skills ──┐
                                           ▲                                    │
@@ -153,8 +153,11 @@ is a plain LangGraph graph rather than a director:
 2. **Audio Engineer Agent**: a multimodal model *listens* to the episode and fixes it with editing tools
    (volume, fades, trims, silence removal, overlays, regenerating a line), then scores it on a 1–5 rubric:
    loudness consistency, noise and clarity, silence and pacing, transitions, technical compliance.
-3. **Human review**: the run pauses with the audio path and rubric. Approve, or send feedback back to the
-   Audio Engineer. This loops until approved.
+3. **Rubric pass** (`evaluate_rubric` in [speech_generation.py](podcast_generation/agents/production_specialists/speech_generation.py)):
+   in its review step the engineer records a 1–5 score per dimension plus a piece of evidence for each one
+   (`record_rubric_scores`). The episode ships when the average of the five scores reaches 4; below that, the
+   under-threshold dimensions and their evidence go back to the Audio Engineer as feedback. This loops until the
+   average passes, or until `MAX_REVIEW_ATTEMPTS` is reached, after which the best version ships anyway.
 4. **Lessons learned** (currently unhooked): the extractor agent that distils the engineer's trace into lessons is not
    run. After approval the workflow only cleans up the sandbox and ends.
 
@@ -180,8 +183,8 @@ is a plain LangGraph graph rather than a director:
 - Each tier checkpoints to its own SQLite file in `checkpoints/` (content, production, chat).
 - The web app's own records (sources, chat list, jobs, episodes) are in `app.db`.
 - Generating an episode is a *job*. Its id is the LangGraph thread id of the director, and each specialist gets a
-  child thread such as `<id>::expert_builder`. A job runs content, then production, pausing at each human gate.
-- Human gates are LangGraph interrupts. The Studio panel shows the script or audio and sends your decision back,
+  child thread such as `<id>::expert_builder`. A job runs content, then production, pausing only at the script's human gate.
+- Human gates are LangGraph interrupts. The Studio panel shows the script and sends your decision back,
   which resumes the graph. A job waiting for your approval survives a server restart; one that was mid-run does not
   (it is marked failed and can be started again). Each new run starts from a fresh persona, plan and script; the
   previous ones are moved to `data/<slug>/archive/`.
@@ -272,8 +275,20 @@ different root for `.env`, `data/` and the other runtime folders.
 | `POSTGRES_URI` | only needed if the lessons-learned store is hooked back in (see "How the system learns"); nothing reads it while that is off |
 | `MINERU_API_KEY` | PDF parsing during ingestion |
 | `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_CONSOLE_LOGGING_LEVEL` | tracing (Opik is configured from the environment; the project name `podcast_generation` is set in `settings.py`) |
+| `DATA_STORE` | optional: `hf://buckets/<namespace>/<bucket>[/<prefix>]` to keep `data/` in a Hugging Face bucket instead of the local folder (see below) |
 
 The server also reads `PODCAST_HOST` / `PODCAST_PORT` (default `127.0.0.1:8000`).
+
+### Keeping `data/` in a Hugging Face bucket
+
+By default the per-source working files live in the local `data/` folder. Set `DATA_STORE` to an
+`hf://buckets/<namespace>/<bucket>[/<prefix>]` URI (with `HF_TOKEN` set for a private bucket) and all reads and
+writes go through `HfFileSystem` instead — no code changes needed. Everything goes through
+`podcast_generation/data_store.py`, which exposes the store plus a local view (`local_path()`/`local_root()`) for
+the consumers that need a real file (the agents' file-search middleware, `FileResponse`, the e2b sandbox, pydub).
+That local view is a cache under `tmp/data_cache/`, synced with the bucket (`sync_down()`/`sync_up()`) around
+ingestion and generation runs, so set `DATA_STORE` only on a single server — concurrent servers would race on the
+cache.
 
 ## Usage
 

@@ -41,6 +41,15 @@ def no_title_model(monkeypatch):
     monkeypatch.setattr(chat, "build_title_model", refuse)
 
 
+@pytest.fixture(autouse=True)
+def no_grounding_judge(monkeypatch):
+    """The chat guardrail's decision-model call is network too: tests stub it unless they supply their own judge."""
+
+    from podcast_generation.agents.qa_chat import guardrail
+
+    monkeypatch.setattr(guardrail, "_grounded_probability", lambda judged: None)
+
+
 @pytest.fixture()
 def client(tmp_path):
     """A test client with a fresh database and one notebook, whose id is `client.nb`."""

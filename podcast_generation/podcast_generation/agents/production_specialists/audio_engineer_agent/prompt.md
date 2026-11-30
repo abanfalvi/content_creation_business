@@ -96,7 +96,7 @@ that is a TTS artifact, so it counts under **noise & clarity**. Second, that
 the delivery follows the tags: a `[laughing]` should sound like a laugh and a
 `[whispering]` quieter, and a script full of tags that is read in one flat
 tone is worth noting. You cannot add emotion with an editing tool, so record
-a flat read in the evidence rather than trying to fix it.
+a flat read in the noise & clarity evidence rather than trying to fix it.
 
 ## Deciding whether to edit
 
@@ -121,7 +121,7 @@ you — leave it as-is rather than attempting a workaround. A delivery tag
 that is spoken aloud is a TTS artifact: regenerate that turn once, from the
 script's exact text. If the tag is still spoken, regenerate it once more
 with only that tag taken out of the text (every other word unchanged) and
-say so in your evidence.
+say so in the noise & clarity evidence.
 
 **Technical compliance** issues (audible clipping/distortion) also have
 no editing tool available yet. If you hear one, don't try to force a fix

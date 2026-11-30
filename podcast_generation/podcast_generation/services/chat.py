@@ -10,6 +10,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_agent
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_model as build_chat_model
+from podcast_generation.agents.qa_chat.guardrail import is_feedback
 from podcast_generation.agents.qa_chat.tools import slug_for_model
 from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL
 from podcast_generation.settings import checkpoint_db
@@ -26,8 +27,9 @@ _MARKER = re.compile(r"\[\[([^\[\]]+)\]\]")
 DEFAULT_SESSION_TITLE = "New chat"
 
 _TITLE_PROMPT = (
-    "You name chat conversations. Write a title for a new conversation from the user's first message below. "
-    "At most 8 words, in the same language as the message. Reply with only the title: no quotes, no explanation, "
+    "You name chat conversations. Write a title for a new conversation from the user's question and the "
+    "assistant's answer below, so the title says what the conversation is actually about. "
+    "At most 8 words, in the same language as the question. Reply with only the title: no quotes, no explanation, "
     "no trailing punctuation."
 )
 
@@ -78,7 +80,7 @@ def _thread(session_id: str) -> str:
     return f"chat:{session_id}"
 
 
-def _source_note(selected: Sequence[dict], unindexed: Sequence[str]) -> str:
+def source_note(selected: Sequence[dict], unindexed: Sequence[str]) -> str:
     """A short system-prompt note naming the selected sources, so the model can fetch one it has not seen yet.
 
     The list is rebuilt every turn from the current selection, so it always matches what the user has ticked.
@@ -129,49 +131,57 @@ class ChatEngine:
     ) -> AsyncIterator[dict]:
         """Run one turn and yield UI events: status / token / sources / context / done / error.
 
+        Answer tokens are held back while the model generates and streamed only once the grounding
+        guardrail has passed the answer, so a rejected answer never reaches the client. Only tool-call
+        status ("Searching your sources…") streams live during the turn.
+
         `selected_sources` are the ready source rows (slug, title, kind) the user has selected; `unindexed_slugs`
         are the subset with no search index (short transcripts), which the agent reads whole."""
         config = {"configurable": {
             "thread_id": _thread(session_id),
             "source_slugs": [s["slug"] for s in selected_sources],
             "unindexed_slugs": list(unindexed_slugs),
-            "source_note": _source_note(selected_sources, unindexed_slugs),
+            "source_note": source_note(selected_sources, unindexed_slugs),
             "notebook_id": notebook_id,
             "session_id": session_id,
             "preference_note": preferences.render_note(notebook_id)
         }}
         try:
             agent = await self._ensure()
-            answer = ""  # everything streamed this turn, as the UI shows it
-            known: dict[str, dict] = {}
-            sent: set[str] = set()
+            held: list[str] = []  # the current answer's tokens, released only once the guardrail passes
             async for chunk, meta in agent.astream({"messages": [HumanMessage(message)]}, config, stream_mode="messages"):
-                if not isinstance(chunk, AIMessage) or meta.get("langgraph_node") == "tools":
+                if isinstance(chunk, HumanMessage) and is_feedback(chunk):
+                    # the grounding guardrail sent this answer back: nothing of it was streamed, just drop it
+                    held.clear()
+                    yield {"type": "status", "text": "Reworking the answer…"}
+                    continue
+                if not isinstance(chunk, AIMessage):
+                    if isinstance(chunk, ToolMessage):
+                        held.clear()  # tool results: the model call before them was not the final answer
+                    continue
+                if meta.get("langgraph_node") == "tools":
                     continue
                 calls = getattr(chunk, "tool_call_chunks", None) or chunk.tool_calls or []  # chunks stream them; whole messages carry tool_calls
                 if any(tc.get("name") for tc in calls):
                     yield {"type": "status", "text": "Searching your sources…"}
+                    continue
                 text = str(chunk.text)
                 if text:
-                    answer += text
-                    yield {"type": "token", "text": text}
-                    # Send each cited passage as soon as its marker is complete, so the badge can be hovered while streaming.
-                    fresh = [r for r in _cited_refs(answer) if r not in sent] if "]" in text else []
-                    if fresh:
-                        if any(r not in known for r in fresh):
-                            known = _hits_by_ref((await agent.aget_state(config)).values.get("messages", []))
-                        sent.update(fresh)
-                        batch = [known[r] for r in fresh if r in known]
-                        if batch:
-                            yield {"type": "sources", "sources": batch}
+                    held.append(text)  # held back, not streamed: the guardrail runs after this model call
             state = await agent.aget_state(config)
             messages = state.values.get("messages", [])
+            # The graph has ended, so the guardrail passed the last answer (or ran out of retries): stream it now.
+            answer = "".join(held)
+            for word in re.findall(r"\S+\s*", answer):
+                yield {"type": "token", "text": word}
             yield {"type": "context", **await _usage(messages)}
-            yield {"type": "sources", "sources": _cited_sources(answer, _hits_by_ref(messages))}  # the authoritative list, right before done
+            yield {"type": "sources", "sources": _cited_sources(answer, _hits_by_ref(messages))}  # the cited passages, right before done
             yield {"type": "done"}
+            await name_session(session_id, message, answer)  # name a fresh chat from the whole first turn
         except Exception as exc:  # noqa: BLE001 - reported to the client as an error event
             log.exception("Chat turn failed")
             yield {"type": "error", "message": str(exc) or type(exc).__name__}
+            await name_session(session_id, message)  # a failed turn is still named, from the question alone
 
     async def history(self, session_id: str) -> list[dict]:
         agent = await self._ensure()
@@ -180,8 +190,8 @@ class ChatEngine:
         retrieved: list = []  # the thread so far: later answers may cite passages retrieved in earlier turns
         for m in (state.values or {}).get("messages", []):
             retrieved.append(m)
-            if isinstance(m, HumanMessage):
-                out.append({"role": "user", "text": str(m.text)})
+            if isinstance(m, HumanMessage) and not is_feedback(m):
+                out.append({"role": "user", "text": str(m.text)})  # the guardrail's own send-backs are not user messages
             elif isinstance(m, AIMessage) and not m.tool_calls and str(m.text):
                 out.append({"role": "assistant", "text": str(m.text), "sources": _cited_sources(str(m.text), _hits_by_ref(retrieved))})
         return out
@@ -224,21 +234,27 @@ def touch_session(session_id: str) -> None:
         notebooks.touch(session["notebook_id"])
 
 
-async def name_session(session_id: str, first_message: str) -> None:
-    """Name a still-untitled chat after its first message, with one LLM call (at most 8 words).
+async def name_session(session_id: str, first_message: str, answer: str = "") -> None:
+    """Name a still-untitled chat after its first turn, with one LLM call (at most 8 words).
 
-    Meant to run in the background after a message is sent. A chat the user renamed keeps its name. If the
-    call fails or comes back empty, the chat falls back to being named after the first message itself.
+    The title is generated from the user's question together with the QA agent's answer to it, so it reflects
+    what the chat is about, not just the question. Called when the turn's stream ends. A chat the user renamed
+    keeps its name. If the call fails or comes back empty, the chat falls back to being named after the first
+    message itself.
     """
     session = get_session(session_id)
     if session is None or session["title"] != DEFAULT_SESSION_TITLE:
         return
     title = ""
     try:
-        reply = await build_title_model().ainvoke([SystemMessage(_TITLE_PROMPT), HumanMessage(first_message[:2000])])
+        turn = f"User's question:\n{first_message[:2000]}"
+        if answer.strip():
+            clean_answer = _MARKER.sub("", answer)[:4000]  # no [[ref]] markers in what the title model reads
+            turn += f"\n\nAssistant's answer:\n{clean_answer}"
+        reply = await build_title_model().ainvoke([SystemMessage(_TITLE_PROMPT), HumanMessage(turn)])
         title = clean_title(str(reply.content))
     except Exception:  # noqa: BLE001 - naming is best-effort and must never break the chat
-        log.warning("Could not name chat %s from its first message", session_id, exc_info=True)
+        log.warning("Could not name chat %s from its first turn", session_id, exc_info=True)
     if not title:
         title = " ".join(first_message.split())[:60] or DEFAULT_SESSION_TITLE
     db.update("sessions", "id", session_id, title=title)

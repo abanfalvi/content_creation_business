@@ -1,7 +1,6 @@
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 from pathlib import Path
 from typing import Any
-import glob
 import os
 
 from langchain_openrouter import ChatOpenRouter
@@ -38,7 +37,7 @@ script_planner_model = ChatOpenRouter(
 )
 
 file_manager_middleware = FilesystemMiddleware(
-    backend=FilesystemBackend(str(DATA_DIR)),
+    backend=FilesystemBackend(str(data_store.local_root())),
     tools=["edit_file", "ls", "read_file", "write_file", "glob", "grep"],
     tool_token_limit_before_evict=30_000
 )
@@ -110,22 +109,23 @@ def verify_artifact(state: ScriptPlannerState, runtime: Runtime) -> dict[str, An
     if attempts >= MAX_VERIFY_ATTEMPTS or not book_title:
         return None  # out of retries, or nothing to locate the artifact by
 
-    path = DATA_DIR / get_book_path(book_title) / ARTIFACT_FILENAME
-    criteria, question = _ready_question(get_book_path(book_title))
-    if not os.path.exists(path):
+    slug = get_book_path(book_title)
+    # Read the local view: the planner's file backend writes to the local root, and sync_up() pushes it to the store
+    path = data_store.ensure_local(f"{slug}/{ARTIFACT_FILENAME}")
+    criteria, question = _ready_question(slug)
+    if not path.exists():
         return _send_back(attempts, f"Required file {path} doesn't exist yet. Create it before finishing.")
 
-    with open(path, "r", encoding="utf-8") as f:
-        content = f.read()
+    content = path.read_text(encoding="utf-8")
     if not content.strip():
         return _send_back(attempts, f"{path} exists but is empty. Write its content before finishing.")
 
     judged_state: dict[str, Any] = {"artifact_path": path, "artifact": content[:MAX_JUDGE_CHARS]}
     # Some sources are stored as <name>_book_content.md, so match on the suffix
-    book_files = sorted(glob.glob(str(DATA_DIR / get_book_path(book_title) / f"*{BOOK_FILENAME}")))
+    book_files = data_store.glob(f"{slug}/*{BOOK_FILENAME}")
     if book_files:  # lets the judge flag citations pointing past the end of the source
-        with open(book_files[0], "r", encoding="utf-8") as f:
-            judged_state["book_total_lines"] = sum(1 for _ in f)
+        book_local = data_store.ensure_local(data_store.relpath(book_files[0]))
+        judged_state["book_total_lines"] = len(book_local.read_text(encoding="utf-8").splitlines())
     if len(content) > MAX_JUDGE_CHARS:
         judged_state["note"] = f"Only the first {MAX_JUDGE_CHARS} of {len(content)} characters are shown."
 

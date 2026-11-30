@@ -1,4 +1,5 @@
-from podcast_generation.settings import DATA_DIR, SKILLS_DIR, require_env
+from podcast_generation import data_store
+from podcast_generation.settings import SKILLS_DIR, require_env
 from openrouter import OpenRouter, utils
 import os, frontmatter, re
 from pathlib import Path
@@ -38,11 +39,9 @@ class SMWriterAgentTools:
                 timeout_ms=60000,
                 retries=utils.RetryConfig("backoff", utils.BackoffStrategy(500, 5000, 1.5, 30000), False),
             )
-            full_output_path = str(DATA_DIR / output_path)
-            os.makedirs(os.path.dirname(full_output_path), exist_ok=True)
+            full_output_path = str(data_store.local_path(output_path))
             image_bytes = base64.b64decode(res.data[0].b64_json)
-            with open(full_output_path, "wb") as f:
-                f.write(image_bytes)
+            data_store.write_bytes(output_path, image_bytes)
 
             dbx = get_dropbox()
             dbx.files_upload(image_bytes, f"/{filename}.png")
@@ -93,10 +92,8 @@ class SMWriterAgentTools:
 
         response = requests.get(urls[0], timeout=30)
         response.raise_for_status()
-        full_path = str(DATA_DIR / output_path)
-        os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        with open(full_path, "wb") as f:
-            f.write(response.content)
+        full_path = str(data_store.local_path(output_path))
+        data_store.write_bytes(output_path, response.content)
         return Command(
             update={
                 "messages": [
@@ -112,10 +109,8 @@ class SMWriterAgentTools:
     @tool
     def save_post_text(output_path: str, text: str, runtime: ToolRuntime[None, SMWriterState]):
         "Save the text content of the post. Use md format"
-        full_path = str(DATA_DIR / output_path)
-        os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        with open(full_path, "w", encoding="utf-8") as f:
-            f.write(text)
+        full_path = str(data_store.local_path(output_path))
+        data_store.write_text(output_path, text)
         return Command(
             update={
                 "messages": [
@@ -131,8 +126,8 @@ class SMWriterAgentTools:
     @tool
     def create_folder(folder_path: str, folder_name: str):
         "Tool to create a folder to save content locally"
-        path = os.makedirs(DATA_DIR / folder_path / folder_name, exist_ok=True)
-        return path
+        data_store.makedirs(f"{folder_path}/{folder_name}")
+        return str(data_store.local_path(f"{folder_path}/{folder_name}"))
 
     @tool
     def load_skill_content(skill_name: str) -> str:

@@ -61,6 +61,17 @@ CREATE TABLE IF NOT EXISTS episodes (
     job_id          TEXT NOT NULL,
     created_at      REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reports (
+    id              TEXT PRIMARY KEY,
+    notebook_id     TEXT,
+    title           TEXT NOT NULL,
+    format          TEXT NOT NULL,
+    source_slugs    TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    content         TEXT NOT NULL,
+    error           TEXT NOT NULL DEFAULT '',
+    created_at      REAL NOT NULL
+);
 """
 
 _PREFERENCES_SCHEMA = """
@@ -96,7 +107,7 @@ _SOURCE_COLUMNS = {
     "indexed": "INTEGER NOT NULL DEFAULT 1",
 }
 
-_JSON_COLUMNS = {"gate", "result"}
+_JSON_COLUMNS = {"gate", "result", "source_slugs"}
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
 

@@ -1,4 +1,5 @@
-from podcast_generation.settings import DATA_DIR, SKILLS_DIR
+from podcast_generation import data_store
+from podcast_generation.settings import SKILLS_DIR
 from langgraph.types import Command
 from langchain_core.messages import ToolMessage
 from langchain.tools import tool, ToolRuntime
@@ -6,7 +7,7 @@ import frontmatter, os
 from typing import List
 from pathlib import Path
 
-from podcast_generation.book_preprocessing.source_meta import book_file, is_indexed
+from podcast_generation.book_preprocessing.source_meta import is_indexed, read_book
 
 from .state import ExpertBuilderState
 from ..compaction import compact_context
@@ -152,15 +153,12 @@ class ExpertProfileTools:
         "Read the expert persona that has been drafted so far"
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
+        rel = f"{title}/expert_persona.md"
         try:
-            with open(DATA_DIR / title / "expert_persona.md", "r", encoding="utf-8") as f:
-                persona_content = f.read()
-        except:
-            with open(DATA_DIR / title / "expert_persona.md", "w", encoding="utf-8") as f:
-                f.write("")
-
-            with open(DATA_DIR / title / "expert_persona.md", "r", encoding="utf-8") as f:
-                persona_content = f.read()
+            persona_content = data_store.read_text(rel)
+        except OSError:
+            data_store.write_text(rel, "")
+            persona_content = data_store.read_text(rel)
         return Command(update={
             "messages": [ToolMessage(content=persona_content, tool_call_id=runtime.tool_call_id)],
             "persona_read": True,
@@ -174,9 +172,9 @@ class ExpertProfileTools:
             return "Error: you must call read_persona before editing. Call it now."
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
-        path = DATA_DIR / title / "expert_persona.md"
-        with open(path, "r", encoding="utf-8") as f:
-            persona_content = f.read()
+        rel = f"{title}/expert_persona.md"
+        path = data_store.path(rel)  # shown in error messages
+        persona_content = data_store.read_text(rel)
         count = persona_content.count(to_replace)
         if count == 0:
             return f"Error: old_string not found in {path}. Read the file again and copy the exact text to replace."
@@ -184,8 +182,7 @@ class ExpertProfileTools:
             return f"Error: old_string matches {count} locations in {path}. Include more surrounding context so it's unique."
         new_content = persona_content.replace(to_replace, replace_with)
 
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(new_content)
+        data_store.write_text(rel, new_content)
 
         return "Persona updated!"          
 
@@ -198,8 +195,7 @@ class ExpertProfileTools:
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
 
-        with open(DATA_DIR / title / "expert_persona.md", "a", encoding="utf-8") as f:
-            f.write(content)
+        data_store.append_text(f"{title}/expert_persona.md", content)
 
         return f"{content} - has been appended to the expert profile persona!"
 
@@ -210,19 +206,19 @@ class ExpertProfileTools:
         title = get_book_path(runtime.state.get("book_title"))
         if not is_indexed(title):
             # A short transcript has no digest: it is small enough to read whole, line numbers included.
-            lines = book_file(title).read_text(encoding="utf-8").splitlines(keepends=True)
+            lines = read_book(title).splitlines(keepends=True)
             return (
                 "This source is short (the transcript of a video), so there is no digest: below is the whole text, "
                 "with the line numbers read_book_content and grep_search use. The speaker is the author. "
                 "Verify exact names, numbers and quotes against it before you write them into the persona; "
                 "a transcript can mishear them.\n\n" + "".join(f"{i}\t{line}" for i, line in enumerate(lines, start=1))
             )
-        path = DATA_DIR / title / "book_digest.md"
+        rel = f"{title}/book_digest.md"
         try:
-            return path.read_text(encoding="utf-8")
+            return data_store.read_text(rel)
         except OSError:
             return (
-                f"No digest exists at {path}; it is built when a podcast generation starts, so this one failed to build. "
+                f"No digest exists at {data_store.path(rel)}; it is built when a podcast generation starts, so this one failed to build. "
                 "Until then, get to know the source with retrieve_info, grep_search on its headings and read_book_content, "
                 "and keep the reading targeted."
             )
@@ -233,8 +229,7 @@ class ExpertProfileTools:
         "Read the source's full parsed content by line range (1-indexed). Use this to read a passage in its natural paragraph flow when a retrieve_info chunk feels incomplete or cut off mid-argument."
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
-        with open(DATA_DIR / title / "book_content.md", "r", encoding="utf-8") as f:
-            lines = f.readlines()
+        lines = data_store.read_text(f"{title}/book_content.md").splitlines(keepends=True)
         start = max(offset - 1, 0)
         selected = lines[start:start + limit]
         return "".join(f"{i}\t{line}" for i, line in enumerate(selected, start=offset))

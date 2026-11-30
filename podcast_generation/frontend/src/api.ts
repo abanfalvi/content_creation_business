@@ -8,6 +8,7 @@ export interface Notebook {
   source_count: number
   chat_count: number
   episode_count: number
+  report_count: number
 }
 
 export type SourceStatus = 'processing' | 'ready' | 'failed'
@@ -92,6 +93,25 @@ export interface GenerateOptions {
   format?: string // an id from `formats`; the server's default when left out
   instructions?: string // custom instructions that steer the episode within its format
   formatDescription?: string // the user's own description of the episode, for a format that needs one
+}
+
+export type ReportStatus = 'running' | 'done' | 'failed'
+
+/** A report as the list shows it: no content. */
+export interface ReportSummary {
+  id: string
+  title: string
+  /** An id from GET /reports-formats. */
+  format: string
+  status: ReportStatus
+  error: string
+  source_slugs: string[]
+  created_at: number
+}
+
+/** One report with its content, which is markdown (tables, callouts and ```mermaid diagrams included). */
+export interface Report extends ReportSummary {
+  content: string
 }
 
 export interface Episode {
@@ -205,6 +225,19 @@ export const api = {
     request<Job>(`/jobs/${jobId}/decision`, json({ approved, feedback })),
 
   episodes: (notebookId: string) => request<Episode[]>(`/notebooks/${notebookId}/episodes`),
+
+  reportFormats: () => request<FormatInfo[]>('/reports-formats'),
+  reports: (notebookId: string) => request<ReportSummary[]>(`/notebooks/${notebookId}/reports`),
+  report: (reportId: string) => request<Report>(`/reports/${reportId}`),
+  // A report is written in the background: this returns it as `running`, and the list shows when it is done.
+  createReport: (notebookId: string, sourceSlugs: string[], options: GenerateOptions = {}) =>
+    request<ReportSummary>(`/notebooks/${notebookId}/reports`, json({
+      source_slugs: sourceSlugs,
+      format: options.format,
+      instructions: options.instructions,
+      format_description: options.formatDescription,
+    })),
+  deleteReport: (reportId: string) => request<void>(`/reports/${reportId}`, { method: 'DELETE' }),
 }
 
 /** Ask a question and receive the answer as it is written (server-sent events over a POST). */

@@ -38,9 +38,17 @@ def project_path(path: str | os.PathLike) -> Path:
 
     Relative paths are taken relative to the project root, which is how the prompts
     describe them (`data/<slug>/...`); absolute paths are returned unchanged.
+    `data/...` paths follow the data store (a local cache folder when DATA_STORE
+    points at a Hugging Face bucket), so path-based consumers keep working.
     """
     p = Path(path)
-    return p if p.is_absolute() else PROJECT_ROOT / p
+    if p.is_absolute():
+        return p
+    if p.parts and p.parts[0] == "data":
+        from podcast_generation import data_store
+
+        return data_store.local_path("/".join(p.parts[1:]))
+    return PROJECT_ROOT / p
 
 
 def checkpoint_db(tier: str) -> Path:

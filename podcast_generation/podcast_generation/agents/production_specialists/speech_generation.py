@@ -9,14 +9,13 @@ from langchain_core.messages import HumanMessage
 from langgraph.store.base import BaseStore
 from langchain_core.runnables import RunnableConfig
 
-from langgraph.types import interrupt
-
 from podcast_generation.media import get_audio_segment
-from podcast_generation.settings import DATA_DIR, TMP_DIR, project_path
+from podcast_generation import data_store
+from podcast_generation.settings import TMP_DIR, project_path
 
 from .voice_tools import VoiceAgentsTools
 from .state import VoiceWorkflowState
-from .audio_engineer_agent.state import RubricScores
+from .audio_engineer_agent.state import RubricScores, RUBRIC_DIMENSIONS
 from .audio_engineer_agent.agent import audio_engineer_agent
 from .audio_engineer_agent.tools import kill_sandbox
 from .lessons_learned_extractor.tools import LessonsLearnedExtracterAgentTools
@@ -27,6 +26,32 @@ from ..content_specialists.utils import get_book_path
 
 from langgraph.graph import StateGraph, START, END
 
+
+PASS_AVERAGE_SCORE = 4.0  # the rubric average an episode needs to ship
+MAX_REVIEW_ATTEMPTS = 3   # after this many failing passes, the best version ships anyway
+
+
+def evaluate_rubric(rubric_scores: RubricScores, attempts: int = 0) -> dict:
+    """Pass or fail the engineer's rubric record: the episode ships when the average of the
+    five dimension scores reaches PASS_AVERAGE_SCORE (or the attempts are exhausted). On a
+    fail, the below-threshold dimensions and their per-dimension evidence become the
+    feedback for the engineer's next editing pass."""
+    update = {"review_attempts": attempts + 1}
+    scores = {dim: rubric_scores.get(dim) for dim in RUBRIC_DIMENSIONS}
+    numeric = [s for s in scores.values() if isinstance(s, (int, float))]
+    average = sum(numeric) / len(numeric) if numeric else 0.0
+    if average >= PASS_AVERAGE_SCORE or attempts >= MAX_REVIEW_ATTEMPTS:
+        return {**update, "status": "approved"}
+    evidence = rubric_scores.get("evidence") or {}
+    weak = [(dim, s) for dim, s in scores.items() if isinstance(s, (int, float)) and s < PASS_AVERAGE_SCORE]
+    details = "; ".join(f"{dim} {s}/5 — {evidence.get(dim, '')}" for dim, s in weak) or "no single dimension below 4"
+    return {
+        **update,
+        "status": "needs_revision",
+        "feedback": (f"Rubric average {average:.2f}/5 is below {PASS_AVERAGE_SCORE}. "
+                     f"Below-threshold dimensions with their evidence: {details}. "
+                     "Fix these in the next editing pass."),
+    }
 
 
 def parse_turns(script_path: str) -> list[tuple[str, str]]:
@@ -60,7 +85,7 @@ def call_audio_engineer_agent(audio_path: str, script: str, thread_id: str, unde
     if undesired_steps:
         model_instruction += f"\n\n Previously there might have been steps, which did not lead to the most desired or optimal solution, make sure to take them into account:\n {undesired_steps}"
     if user_feedback:
-        model_instruction += f"\n\n The user did not approve the current version of the audio. Review the audio while taking into account their feedback: \n {user_feedback}"
+        model_instruction += f"\n\n The episode did not pass the rubric (average score below {PASS_AVERAGE_SCORE}). Review the audio while taking into account the feedback from the last assessment: \n {user_feedback}"
 
     message = HumanMessage(content=[
         {"type": "text", "text": model_instruction},
@@ -80,7 +105,7 @@ def call_audio_engineer_agent(audio_path: str, script: str, thread_id: str, unde
 
 
 def generate_podcast_audio_node(state: VoiceWorkflowState) -> dict:
-    audio_dir = DATA_DIR / get_book_path(state["book_title"]) / "audio_contents"
+    audio_dir = data_store.local_path(f"{get_book_path(state['book_title'])}/audio_contents")
     audio_dir.mkdir(parents=True, exist_ok=True)
     path = build_episode(
         state["script"], 
@@ -99,17 +124,11 @@ def call_audio_engineer_agent_node(state: VoiceWorkflowState, *, store: BaseStor
         undesired_steps=store.search(("production_traces",), filter={"type": "failure"}) if store else None,
         user_feedback=state["feedback"]
     )
-    return {"episode_result": rubric_scores["final_audio_path"], "rubric_scores": rubric_scores}
-
-def human_review_node(state: VoiceWorkflowState) -> dict:
-    decision = interrupt({
-        "message": "Review the finished episode before ending the task.",
-        "audio_path": state["episode_result"],
-        "rubric": state.get("rubric_scores"),
-    })
-    if decision["approved"]:
-        return {"status": "approved"}
-    return {"status": "needs_revision", "feedback": decision.get("feedback")}
+    return {
+        "episode_result": rubric_scores["final_audio_path"],
+        "rubric_scores": rubric_scores,
+        **evaluate_rubric(rubric_scores, state.get("review_attempts", 0)),
+    }
 
 def lessons_learned_node(state: VoiceWorkflowState, *, store: BaseStore | None, config: RunnableConfig) -> dict:
     audio_engineer_thread_id = f"{config['configurable']['thread_id']}:audio_engineer"
@@ -137,14 +156,12 @@ def lessons_learned_node(state: VoiceWorkflowState, *, store: BaseStore | None, 
 builder = StateGraph(VoiceWorkflowState)
 builder.add_node("generate_podcast_audio", generate_podcast_audio_node)
 builder.add_node("call_audio_engineer_agent", call_audio_engineer_agent_node)
-builder.add_node("human_review", human_review_node)
 builder.add_node("lessons_learned_path", lessons_learned_node)
 
 builder.add_edge(START, "generate_podcast_audio")
 builder.add_edge("generate_podcast_audio", "call_audio_engineer_agent")
-builder.add_edge("call_audio_engineer_agent", "human_review")
 builder.add_conditional_edges(
-    "human_review", 
+    "call_audio_engineer_agent",
     lambda state: "lessons_learned_path" if state["status"] == "approved" else "call_audio_engineer_agent",
 )
 builder.add_edge("lessons_learned_path", END)

@@ -1,4 +1,5 @@
-from podcast_generation.settings import DATA_DIR, SKILLS_DIR
+from podcast_generation import data_store
+from podcast_generation.settings import SKILLS_DIR
 from langgraph.types import Command
 from langchain_core.messages import ToolMessage
 from langchain.tools import tool, ToolRuntime
@@ -148,15 +149,12 @@ class ScriptDrafterTools:
         "Read the content of the script draft"
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
+        rel = f"{title}/script.md"
         try:
-            with open(DATA_DIR / title / "script.md", "r", encoding="utf-8") as f:
-                script_content = f.read()
-        except:
-            with open(DATA_DIR / title / "script.md", "w", encoding="utf-8") as f:
-                f.write("")
-
-            with open(DATA_DIR / title / "script.md", "r", encoding="utf-8") as f:
-                script_content = f.read()
+            script_content = data_store.read_text(rel)
+        except OSError:
+            data_store.write_text(rel, "")
+            script_content = data_store.read_text(rel)
         return Command(update={
             "messages": [ToolMessage(content=script_content, tool_call_id=runtime.tool_call_id)],
             "script_read": True,
@@ -170,9 +168,9 @@ class ScriptDrafterTools:
             return "Error: you must call read_script before editing. Call it now."
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
-        path = DATA_DIR / title / "script.md"
-        with open(path, "r", encoding="utf-8") as f:
-            script_content = f.read()
+        rel = f"{title}/script.md"
+        path = data_store.path(rel)  # shown in error messages
+        script_content = data_store.read_text(rel)
         count = script_content.count(to_replace)
         if count == 0:
             return f"Error: old_string not found in {path}. Read the file again and copy the exact text to replace."
@@ -180,8 +178,7 @@ class ScriptDrafterTools:
             return f"Error: old_string matches {count} locations in {path}. Include more surrounding context so it's unique."
         new_content = script_content.replace(to_replace, replace_with)
 
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(new_content)
+        data_store.write_text(rel, new_content)
 
         return "Script is updated!"
 
@@ -194,8 +191,7 @@ class ScriptDrafterTools:
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
 
-        with open(DATA_DIR / title / "script.md", "a", encoding="utf-8") as f:
-            f.write(content)
+        data_store.append_text(f"{title}/script.md", content)
 
         return f"{content} - has been appended to the script!"
 
@@ -204,27 +200,23 @@ class ScriptDrafterTools:
     def read_personas(runtime: ToolRuntime[None, ScriptDrafterState], host: bool = True):
         "Read the personas that were created: Host or Expert. It will only return either personas based on the input parameters"
         if host:
-            with open(DATA_DIR / "host_persona.md", "r", encoding="utf-8") as f:
-                host_persona = f.read()
-            return host_persona
+            return data_store.read_text("host_persona.md")
         else:
             book_title = runtime.state.get("book_title")
             title = get_book_path(book_title)
-            with open(DATA_DIR / title / "expert_persona.md", "r", encoding="utf-8") as f:
-                expert_persona = f.read()
-            return expert_persona
+            return data_store.read_text(f"{title}/expert_persona.md")
 
     @tool
     @staticmethod
     def read_plan(runtime: ToolRuntime[None, ScriptDrafterState]) -> str:
         "Read the script plan the Script Planner wrote for this source: episode thesis, cold open candidates, setup, the main segments with their cited evidence, the turn, the practical close and the outro takeaways. It is your only source of source material."
         title = get_book_path(runtime.state.get("book_title"))
-        path = DATA_DIR / title / "script_plan.md"
+        rel = f"{title}/script_plan.md"
         try:
-            return path.read_text(encoding="utf-8")
+            return data_store.read_text(rel)
         except OSError:
             return (
-                f"Error: no script plan found at {path}. The Script Planner has to produce it before you can draft. "
+                f"Error: no script plan found at {data_store.path(rel)}. The Script Planner has to produce it before you can draft. "
                 "Do not write the script from memory or from the persona alone; finish with a message saying the plan is missing."
             )
 
@@ -234,8 +226,7 @@ class ScriptDrafterTools:
         "Read the source's full parsed content by line range (1-indexed). Pass a line number that grep_search reported as offset to read that passage in its natural paragraph flow, instead of grep's flat per-line output."
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
-        with open(DATA_DIR / title / "book_content.md", "r", encoding="utf-8") as f:
-            lines = f.readlines()
+        lines = data_store.read_text(f"{title}/book_content.md").splitlines(keepends=True)
         start = max(offset - 1, 0)
         selected = lines[start:start + limit]
         return "".join(f"{i}\t{line}" for i, line in enumerate(selected, start=offset))

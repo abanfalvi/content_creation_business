@@ -2,13 +2,22 @@ from typing import TypedDict, Literal
 from langchain.agents import AgentState
 from typing_extensions import NotRequired
 
+RUBRIC_DIMENSIONS = (
+    "loudness_consistency",
+    "noise_clarity",
+    "silence_pacing",
+    "transitions",
+    "technical_compliance",
+)
+
+
 class RubricScores(TypedDict):
     loudness_consistency: int
     noise_clarity: int
     silence_pacing: int
     transitions: int
     technical_compliance: int
-    evidence: str
+    evidence: dict[str, str]  # per dimension: what was heard, keyed by dimension name
     final_audio_path: str
 
 class AudioEngineerState(AgentState):

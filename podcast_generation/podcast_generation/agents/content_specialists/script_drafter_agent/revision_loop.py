@@ -1,4 +1,4 @@
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 import shutil
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -73,24 +73,24 @@ class IntegratorSchema(BaseModel):
     script_drafter_instruction: Optional[str] = Field(description="If the script needs to be revised, clearly stated TODO for the script drafter the way it should refine the script.", default="")
 
 # Inputs -------------------------------------------------------------------
-def _read_optional(path: Path) -> str | None:
+def _read_optional(rel: str) -> str | None:
     try:
-        return path.read_text(encoding="utf-8")
+        return data_store.read_text(rel)
     except OSError:
         return None
 
 
 def _load_context(book_title: str) -> dict:
-    """Everything an evaluator may be shown, read fresh from disk so it sees the latest draft."""
-    book_dir = DATA_DIR / get_book_path(book_title)
-    book_files = sorted(book_dir.glob("*book_content.md"))  # some sources are <name>_book_content.md
+    """Everything an evaluator may be shown, read fresh from the data store so it sees the latest draft."""
+    slug = get_book_path(book_title)
+    book_files = data_store.glob(f"{slug}/*book_content.md")  # some sources are <name>_book_content.md
     return {
-        "script": _read_optional(book_dir / "script.md"),
-        "plan": _read_optional(book_dir / "script_plan.md"),
-        "expert": _read_optional(book_dir / "expert_persona.md"),
-        "host": _read_optional(DATA_DIR / "host_persona.md"),
-        "book_file": book_files[0] if book_files else None,
-        "episode_format": read_brief(get_book_path(book_title)),  # empty for a run in the standard format
+        "script": _read_optional(f"{slug}/script.md"),
+        "plan": _read_optional(f"{slug}/script_plan.md"),
+        "expert": _read_optional(f"{slug}/expert_persona.md"),
+        "host": _read_optional("host_persona.md"),
+        "book_file": data_store.relpath(book_files[0]) if book_files else None,
+        "episode_format": read_brief(slug),  # empty for a run in the standard format
     }
 
 
@@ -105,7 +105,7 @@ _SECTION_TAGS = {
 
 def _compose_message(book_title: str, ctx: dict, sections: tuple[str, ...]) -> str:
     # Virtual path as the file search tools see it (their root is the data folder)
-    book_path = "/" + ctx["book_file"].relative_to(DATA_DIR).as_posix()
+    book_path = "/" + data_store.relpath(ctx["book_file"])  # virtual path the file-search tools see under their root
     parts = [f"Source: {book_title}", f"Source file: {book_path}", "", "<draft_script>", ctx["script"], "</draft_script>"]
     if ctx["episode_format"]:  # the run's format and the user's custom instructions: judge the script against them
         parts += ["", "<episode_format>", ctx["episode_format"], "</episode_format>"]
@@ -143,7 +143,7 @@ def _evaluate(state: RevisionLoopState, *, prefix: str, schema, system_prompt: s
         system_prompt=system_prompt,
         response_format=schema,
         middleware=[
-            FilesystemFileSearchMiddleware(root_path=str(DATA_DIR))
+            FilesystemFileSearchMiddleware(root_path=str(data_store.local_root()))
         ]
     )
     message = _compose_message(book_title, ctx, sections)

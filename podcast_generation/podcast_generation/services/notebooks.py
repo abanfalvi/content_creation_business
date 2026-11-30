@@ -17,7 +17,8 @@ _SELECT = """
 SELECT n.*,
        (SELECT COUNT(*) FROM sources  WHERE notebook_id = n.id) AS source_count,
        (SELECT COUNT(*) FROM sessions WHERE notebook_id = n.id) AS chat_count,
-       (SELECT COUNT(*) FROM episodes WHERE notebook_id = n.id) AS episode_count
+       (SELECT COUNT(*) FROM episodes WHERE notebook_id = n.id) AS episode_count,
+       (SELECT COUNT(*) FROM reports WHERE notebook_id = n.id) AS report_count
 FROM notebooks n
 """
 
@@ -63,6 +64,8 @@ def ensure_deletable(notebook_id: str) -> dict:
         raise NotebookError("Some sources are still being processed. Wait for them to finish, then delete the notebook.", 409)
     if db.one("SELECT 1 AS busy FROM jobs WHERE notebook_id = ? AND status = 'running'", [notebook_id]):
         raise NotebookError("An episode is still being made. Wait for it to finish, then delete the notebook.", 409)
+    if db.one("SELECT 1 AS busy FROM reports WHERE notebook_id = ? AND status = 'running'", [notebook_id]):
+        raise NotebookError("A report is still being made. Wait for it to finish, then delete the notebook.", 409)
     return notebook
 
 
@@ -85,7 +88,7 @@ def delete_notebook(notebook_id: str) -> None:
                 Path(path).unlink(missing_ok=True)
             except OSError:
                 log.warning("Could not remove %s while deleting notebook %s", path, notebook_id)
-    for table in ("episodes", "jobs", "sessions"):
+    for table in ("episodes", "jobs", "sessions", "reports"):
         db.execute(f"DELETE FROM {table} WHERE notebook_id = ?", [notebook_id])
     db.execute("DELETE FROM notebooks WHERE id = ?", [notebook_id])
 

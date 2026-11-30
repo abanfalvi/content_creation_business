@@ -281,7 +281,7 @@ def test_the_model_sees_the_full_slug_unless_it_is_too_long_to_copy():
     long = "senator_bernie_sanders_iran_wasn't_trump's_idea._someone_else_pushed_him_into_it!"
     assert qa_tools.slug_for_model(long) == qa_tools.short_slug(long) != long
 
-    note = chat._source_note([{"slug": long, "title": "T", "kind": "youtube"}, {"slug": "a_talk", "title": "A", "kind": "youtube"}], [long, "a_talk"])
+    note = chat.source_note([{"slug": long, "title": "T", "kind": "youtube"}, {"slug": "a_talk", "title": "A", "kind": "youtube"}], [long, "a_talk"])
     assert f"slug: {qa_tools.short_slug(long)})" in note and "slug: a_talk)" in note and long not in note
 
 
@@ -368,11 +368,11 @@ def test_retrieve_info_says_there_is_nothing_to_search_instead_of_returning_noth
 def test_no_digest_is_built_for_a_short_transcript(client, monkeypatch):
     built = []
 
-    async def fake_digest(title, force=False):
+    def fake_digest(title, force=False):
         built.append(title)
         return "ok"
 
-    monkeypatch.setattr(generation, "digest_book", fake_digest)
+    monkeypatch.setattr(generation, "digest_book_sync", fake_digest)
     fake_ingest(monkeypatch)
     add_video(client)
     wait_for(lambda: client.get(nb_url(client, "sources")).json()[0]["status"] == "ready")

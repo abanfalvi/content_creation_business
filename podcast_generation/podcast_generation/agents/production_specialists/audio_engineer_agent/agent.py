@@ -1,4 +1,4 @@
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 from pathlib import Path
 from typing import Callable
 
@@ -101,7 +101,7 @@ audio_engineer = create_agent(
     middleware=[
         apply_step_config,
         FilesystemFileSearchMiddleware(
-            root_path=str(DATA_DIR),
+            root_path=str(data_store.local_root()),
             use_ripgrep=True,
         ),
         ModelFallbackMiddleware(

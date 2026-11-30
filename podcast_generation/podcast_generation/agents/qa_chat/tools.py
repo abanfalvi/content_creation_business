@@ -6,7 +6,8 @@ from langchain_classic.retrievers import MergerRetriever
 from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from ...book_preprocessing.source_meta import book_file, read_meta
+from .guardrail import is_feedback
+from ...book_preprocessing.source_meta import read_book, read_meta
 from ...book_preprocessing.store import summaries_vector_store, vector_store
 from ...book_preprocessing.video import MAX_TITLE_CHARS, split_transcript
 from ...reranker import OpenRouterRerank
@@ -181,7 +182,7 @@ def _unindexed_note(slugs: list[str]) -> str:
 def _passages(slug: str) -> list[dict]:
     """A transcript's paragraphs as citable passages, each stamped with the time its stretch of audio starts."""
     try:
-        text = book_file(slug).read_text(encoding="utf-8")
+        text = read_book(slug)
     except OSError:
         return []
     meta = read_meta(slug)
@@ -259,7 +260,7 @@ class QAChatAgentTools:
         if name is None:
             return "Not saved: attribute 'other' needs a short `key` naming what the preference is about, for example 'emoji_use'."
         conf = (runtime.config or {}).get("configurable") or {}
-        said = " ".join(str(m.content) for m in (runtime.state or {}).get("messages", []) if isinstance(m, HumanMessage)).lower()
+        said = " ".join(str(m.content) for m in (runtime.state or {}).get("messages", []) if isinstance(m, HumanMessage) and not is_feedback(m)).lower()
         if not evidence.strip() or evidence.strip().lower() not in said:
             return "Not saved: `evidence` must be words the user wrote in this conversation."
         problem = preferences.record(conf.get("notebook_id", ""), conf.get("session_id", ""), name, value, scope, signal, evidence, is_correction)

@@ -1,10 +1,12 @@
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 import hashlib
 import json
 import logging
 import re
 from datetime import date
 from pathlib import Path
+import threading
+import asyncio
 
 from langchain_openrouter import ChatOpenRouter
 from pydantic import BaseModel, Field
@@ -22,6 +24,12 @@ MIN_UNIT_CHARS = 15_000   # close a unit at the next header once it has this muc
 MAX_UNIT_CHARS = 40_000   # hard limit on a unit's size
 MAX_CONCURRENCY = 5       # parallel map calls, kept low to stay under rate limits
 
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+def _lock_for(slug: str) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(slug, threading.Lock())
 
 # Structured output ------------------------------------------------------------
 class Cited(BaseModel):
@@ -208,35 +216,35 @@ def _render_digest(data: dict) -> str:
 
 
 # Locating the source --------------------------------------------------------------
-def _is_current(digest_path: Path, sha: str) -> bool:
+def _is_current(digest_rel: str, sha: str) -> bool:
     try:
-        head = digest_path.read_text(encoding="utf-8")[:600]
+        head = data_store.read_text(digest_rel)[:600]
     except OSError:
         return False
     match = re.search(r"source_sha256:\s*(\w+)", head)
     return bool(match and match.group(1) == sha)
 
 
-def find_book(book_title: str) -> Path:
-    """Source file under data/<slug>/."""
+def find_book(book_title: str) -> str:
+    """Store-relative path of the source file under data/<slug>/."""
     slug = get_book_path(book_title)
-    files = sorted((DATA_DIR / slug).glob("*book_content.md"))
+    files = data_store.glob(f"{slug}/*book_content.md")
     if not files:
         raise FileNotFoundError(f"No *book_content.md found in data/{slug}/. Preprocess the source first.")
-    return files[0]
+    return data_store.relpath(files[0])
 
 
 # Generation -------------------------------------------------------------------
 async def generate_book_digest(md_path: str | Path, book_title: str, author: str = "", force: bool = False) -> str:
     """Build data/<slug>/book_digest.md (and the data it is rendered from) for a parsed source. Returns a short status message."""
-    md_path = Path(md_path)
-    sha = hashlib.sha256(md_path.read_bytes()).hexdigest()
-    out_path = DATA_DIR / get_book_path(book_title) / DIGEST_FILENAME
-    if not force and _is_current(out_path, sha):
-        return f"Digest for '{book_title}' is up to date: {out_path}"
+    md_rel = data_store.relpath(md_path)
+    sha = hashlib.sha256(data_store.read_bytes(md_rel)).hexdigest()
+    slug = get_book_path(book_title)
+    out_rel = f"{slug}/{DIGEST_FILENAME}"
+    if not force and _is_current(out_rel, sha):
+        return f"Digest for '{book_title}' is up to date: {out_rel}"
 
-    with open(md_path, "r", encoding="utf-8") as f:
-        lines = f.readlines()
+    lines = data_store.read_text(md_rel).splitlines(keepends=True)
     content = "".join(lines)
     first_line = content.count("\n", 0, find_body_start(content)) + 1  # skip front matter and the TOC
     units = split_into_units(lines, first_line)
@@ -285,30 +293,33 @@ async def generate_book_digest(md_path: str | Path, book_title: str, author: str
     ])
 
     data = {
-        "title": book_title, "author": author, "source_name": md_path.name, "sha": sha, "total_lines": total,
+        "title": book_title, "author": author, "source_name": Path(md_rel).name, "sha": sha, "total_lines": total,
         "synthesis": synthesis.model_dump(), "units": unit_data, "quotes": quotes_all, "failed": failed,
     }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    (out_path.parent / DIGEST_DATA_FILENAME).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")  # first: the .md marks it current
-    out_path.write_text(_render_digest(data), encoding="utf-8")
+    data_store.write_text(f"{slug}/{DIGEST_DATA_FILENAME}", json.dumps(data, ensure_ascii=False))  # first: the .md marks it current
+    data_store.write_text(out_rel, _render_digest(data))
     note = f" ({len(failed)} section(s) could not be digested)" if failed else ""
-    return f"Digest for '{book_title}' written to {out_path}{note}"
+    return f"Digest for '{book_title}' written to {out_rel}{note}"
 
 
 def _load_digest_data(slug: str, sha: str) -> dict | None:
     """The data a source's digest was built from, if it is the digest of the source as it is now."""
     try:
-        data = json.loads((DATA_DIR / slug / DIGEST_DATA_FILENAME).read_text(encoding="utf-8"))
+        data = json.loads(data_store.read_text(f"{slug}/{DIGEST_DATA_FILENAME}"))
     except (OSError, ValueError):
         return None
     return data if data.get("sha") == sha else None
 
+def digest_book_sync(book_title: str, force: bool = False) -> str:
+    """One digest per source at a time, across threads and event loops."""
+    with _lock_for(get_book_path(book_title)):
+        return asyncio.run(digest_book(book_title, force))
 
 async def source_digest_data(book_title: str, author: str = "", force: bool = False) -> tuple[dict, bool]:
     """(the digest data of one source, whether it had to be built now). A source is digested once, however it is used."""
     md_path = find_book(book_title)
     slug = get_book_path(book_title)
-    sha = hashlib.sha256(md_path.read_bytes()).hexdigest()
+    sha = hashlib.sha256(data_store.read_bytes(md_path)).hexdigest()
     data = None if force else _load_digest_data(slug, sha)
     if data is not None:
         return data, False
@@ -345,9 +356,9 @@ async def digest_combined(book_title: str, force: bool = False) -> str:
 
     front = [
         "---",
-        f"source: {md_path.name}",
-        f"source_sha256: {hashlib.sha256(md_path.read_bytes()).hexdigest()}",
-        f"source_lines: {len(md_path.read_text(encoding='utf-8').splitlines())}",
+        f"source: {Path(md_path).name}",
+        f"source_sha256: {hashlib.sha256(data_store.read_bytes(md_path)).hexdigest()}",
+        f"source_lines: {len(data_store.read_text(md_path).splitlines())}",
         f"sources: {n}",
         f"model: {DIGEST_MODEL}",
         f"generated: {date.today().isoformat()}",
@@ -360,9 +371,9 @@ async def digest_combined(book_title: str, force: bool = False) -> str:
         "names against the source before relying on them, and never attribute one source's claims to another.",
         "",
     ]
-    out_path = DATA_DIR / slug / DIGEST_FILENAME
-    out_path.write_text("\n".join(front) + "\n" + "\n".join(blocks), encoding="utf-8")
-    return f"Digest for '{book_title}' assembled from {n} sources ({built} digested now): {out_path}"
+    out_rel = f"{slug}/{DIGEST_FILENAME}"
+    data_store.write_text(out_rel, "\n".join(front) + "\n" + "\n".join(blocks))
+    return f"Digest for '{book_title}' assembled from {n} sources ({built} digested now): {out_rel}"
 
 
 async def digest_book(book_title: str, force: bool = False) -> str:

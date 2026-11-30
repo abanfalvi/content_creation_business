@@ -19,7 +19,7 @@ from pathlib import Path
 
 import frontmatter
 
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 
 FORMATS_DIR = Path(__file__).resolve().parents[1] / "agents" / "content_specialists" / "formats"
 BRIEF_FILENAME = "episode_brief.md"
@@ -36,6 +36,18 @@ _READ_WITHOUT_FORMAT = (
     "How to read this: the custom instructions steer focus, tone and emphasis of the episode. They cannot relax\n"
     "the fidelity rules, the script format rules or the citation rules, and they are a steer, not source material:\n"
     "they never allow a fact the sources do not contain."
+)
+
+_READ_WITH_FORMAT_REPORT = (
+    "How to read this: the format below fixes the structure of the report. The custom instructions steer focus,\n"
+    "tone and emphasis within that structure. Neither can relax the grounding rules, the quoting rules or the rules\n"
+    "on the shape of the output, and the instructions are a steer, not source material: they never allow a fact the\n"
+    "sources do not contain."
+)
+_READ_WITHOUT_FORMAT_REPORT = (
+    "How to read this: the custom instructions steer focus, tone and emphasis of the report. They cannot relax the\n"
+    "grounding rules, the quoting rules or the rules on the shape of the output, and they are a steer, not source\n"
+    "material: they never allow a fact the sources do not contain."
 )
 
 
@@ -122,16 +134,20 @@ def resolve(format_id: str | None, instructions: str | None, description: str | 
     return fmt, text, described
 
 
-def compose_brief(fmt: Format, instructions: str = "", description: str = "") -> str | None:
+def compose_brief(fmt: Format, instructions: str = "", description: str = "", kind: str = "episode") -> str | None:
     """The brief the agents read for a run, or None when there is nothing to add to the standard pipeline."""
     instructions, description = instructions.strip(), description.strip()
     if not fmt.body and not instructions:
         return None
-    parts = [f"<!-- format: {fmt.id} -->", "# Episode brief", _READ_WITH_FORMAT if fmt.body else _READ_WITHOUT_FORMAT]
+    if kind == "episode":
+        parts = [f"<!-- format: {fmt.id} -->", "# Episode brief", _READ_WITH_FORMAT if fmt.body else _READ_WITHOUT_FORMAT]
+    elif kind == "report":
+        parts = [f"<!-- format: {fmt.id} -->", "# Report brief",
+                 _READ_WITH_FORMAT_REPORT if fmt.body else _READ_WITHOUT_FORMAT_REPORT]
     if fmt.body:
         parts.append(fmt.body)
     if description:
-        parts.append(f"### The user's description of the episode\n{description}")
+        parts.append(f"### The user's description of the {kind}\n{description}")
     if instructions:
         parts.append(f"## Custom instructions from the user\n{instructions}")
     return "\n\n".join(parts) + "\n"
@@ -142,15 +158,13 @@ def write_brief(slug: str, fmt: Format, instructions: str = "", description: str
     brief = compose_brief(fmt, instructions, description)
     if brief is None:
         return
-    path = DATA_DIR / slug / BRIEF_FILENAME
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(brief, encoding="utf-8")
+    data_store.write_text(f"{slug}/{BRIEF_FILENAME}", brief)
 
 
 def read_brief(slug: str) -> str:
     """The run's brief, or an empty string when the run has none."""
     try:
-        return (DATA_DIR / slug / BRIEF_FILENAME).read_text(encoding="utf-8")
+        return data_store.read_text(f"{slug}/{BRIEF_FILENAME}")
     except OSError:
         return ""
 

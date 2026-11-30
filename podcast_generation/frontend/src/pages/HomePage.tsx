@@ -96,6 +96,7 @@ export default function HomePage() {
                     <span><FileText size={15} /> {count(n.source_count, 'source')}</span>
                     <span><MessageSquare size={15} /> {count(n.chat_count, 'chat')}</span>
                     <span><Mic size={15} /> {count(n.episode_count, 'episode')}</span>
+                    <span><FileText size={15} /> {count(n.report_count, 'report')}</span>
                   </div>
                   <span className="muted small">Last used {formatTime(n.updated_at)}</span>
                 </li>
@@ -115,7 +116,7 @@ export default function HomePage() {
         >
           <p>
             <strong>{deleting.title}</strong> and everything in it will be permanently removed:{' '}
-            {count(deleting.source_count, 'source')}, {count(deleting.chat_count, 'chat')} and {count(deleting.episode_count, 'episode')}.
+            {count(deleting.source_count, 'source')}, {count(deleting.chat_count, 'chat')}, {count(deleting.episode_count, 'episode')} and {count(deleting.report_count, 'report')}.
           </p>
           <p className="muted">This cannot be undone.</p>
         </ConfirmModal>

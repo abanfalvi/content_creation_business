@@ -161,7 +161,7 @@ def test_deleting_a_notebook_removes_its_contents_and_leaves_the_others(client, 
     upload(client, client.nb)
     wait_for(lambda: client.get(nb_url(client, "sources")).json()[0]["status"] == "ready")
     pdf = UPLOAD_DIR / "deep_work.pdf"
-    assert pdf.exists()
+    assert not pdf.exists()  # the upload is discarded once the source has been ingested
     client.post(nb_url(client, "chat/sessions"))
     audio, script = add_episode(client, client.nb, tmp_path, "gone")
     add_job(client.nb, "waiting", "awaiting_approval")  # a job waiting for a decision does not block deleting

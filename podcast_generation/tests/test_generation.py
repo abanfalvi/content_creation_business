@@ -46,11 +46,11 @@ def digests(monkeypatch):
     """No LLM calls: record which books a run asked a digest for."""
     built = []
 
-    async def fake_digest(title, force=False):
+    def fake_digest(title, force=False):
         built.append(title)
         return "ok"
 
-    monkeypatch.setattr(generation, "digest_book", fake_digest)
+    monkeypatch.setattr(generation, "digest_book_sync", fake_digest)
     return built
 
 

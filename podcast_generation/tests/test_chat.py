@@ -136,9 +136,11 @@ def test_the_first_message_names_the_chat_with_an_llm_title_of_at_most_8_words(c
     ))
     assert events[-1]["type"] == "done"
 
-    # the title model was asked about the user's first message, and its answer became the title:
-    # quotes stripped, capped at 8 words
+    # the title model was asked about the user's question and the agent's answer, and its reply became the
+    # title: quotes stripped, capped at 8 words
     assert message in seen[-1]
+    assert "Work without distraction" in seen[-1]  # the answer too (with its [[ref]] markers stripped)
+    assert "[[r1]]" not in seen[-1]
     assert titled(client, session["id"]) == "How to stay focused and productive every single"
 
     # a later message does not rename the chat
@@ -206,6 +208,31 @@ def test_model_errors_reach_the_client_as_an_error_event(client, monkeypatch):
     assert events == [{"type": "error", "message": "no API key"}]
 
 
+def test_a_failed_turn_is_still_named_from_the_question_alone(client, monkeypatch):
+    add_ready_source(client, monkeypatch)
+
+    def broken():
+        raise RuntimeError("no API key")
+
+    monkeypatch.setattr(chat, "build_chat_model", broken)
+    seen: list[str] = []
+
+    class TitleRecorder(ScriptedModel):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            seen.extend(str(m.content) for m in messages)
+            return super()._generate(messages, stop, run_manager, **kwargs)
+
+    monkeypatch.setattr(chat, "build_title_model", lambda: TitleRecorder(script=[AIMessage(content="Focus chat")]))
+    session = client.post(nb_url(client, "chat/sessions")).json()
+    events = sse_events(client.post(
+        f"/api/chat/sessions/{session['id']}/messages",
+        json={"message": "How do I focus?", "source_slugs": ["deep_work"]},
+    ))
+    assert events == [{"type": "error", "message": "no API key"}]
+    assert titled(client, session["id"]) == "Focus chat"
+    assert seen and "How do I focus?" in seen[-1] and "Assistant's answer" not in seen[-1]  # no answer to show
+
+
 class StreamingModel(ScriptedModel):
     """Streams its answer word by word, like a real chat model."""
 
@@ -261,12 +288,12 @@ def test_source_note_names_each_selected_source_and_the_slug_of_short_ones():
         {"slug": "deep_work", "title": "Deep Work", "kind": "pdf"},
         {"slug": "a_talk", "title": "A Talk", "kind": "youtube"},
     ]
-    note = chat._source_note(selected, unindexed=["a_talk"])
+    note = chat.source_note(selected, unindexed=["a_talk"])
     assert "Sources selected for this conversation" in note
     assert '"Deep Work"' in note and '"A Talk"' in note
     assert "slug: a_talk" in note and "read_full_source" in note  # the short one is readable whole, under its own slug
     assert "slug: deep_work" not in note  # an indexed one is searched, not read whole
-    assert chat._source_note([], []) == ""
+    assert chat.source_note([], []) == ""
 
 
 def test_the_model_is_told_which_sources_are_selected(client, monkeypatch):

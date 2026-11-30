@@ -1,5 +1,7 @@
 from typing import TypedDict, Literal, Optional
 
+from typing_extensions import NotRequired
+
 from .audio_engineer_agent.state import RubricScores
 
 class VoiceWorkflowState(TypedDict):
@@ -12,3 +14,4 @@ class VoiceWorkflowState(TypedDict):
     status: Literal["approved", "needs_revision"]
     feedback: Optional[str]
     lessons_learned: str
+    review_attempts: NotRequired[int]

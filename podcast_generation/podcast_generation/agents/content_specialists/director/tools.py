@@ -1,4 +1,5 @@
-from podcast_generation.settings import DATA_DIR, SKILLS_DIR
+from podcast_generation import data_store
+from podcast_generation.settings import SKILLS_DIR
 from langgraph.types import Command, interrupt
 from langchain_core.messages import ToolMessage
 from langchain.tools import tool, ToolRuntime
@@ -40,8 +41,7 @@ class DirectorTools:
         result = expert_builder_agent.invoke({"messages": [{"role": "user", "content": _with_brief(query, title)}], "book_title": book_title}, config={"configurable": {"thread_id": f"{runtime.execution_info.thread_id}::expert_builder"}})
         summary = result["messages"][-1].content
 
-        with open(DATA_DIR / title / "expert_persona.md", "r", encoding="utf-8") as f:
-            persona_content = f.read()
+        persona_content = data_store.read_text(f"{title}/expert_persona.md")
         return Command(
             update={
                 "messages": [
@@ -61,12 +61,13 @@ class DirectorTools:
         thread_id = runtime.execution_info.thread_id
         book_title = runtime.state.get("book_title", "")
         title = get_book_path(book_title)
-        plan_path = DATA_DIR / title / "script_plan.md"
-        if replan or not plan_path.exists():
+        plan_rel = f"{title}/script_plan.md"
+        if replan or not data_store.exists(plan_rel):
             plan_request = f"Plan the script for the next book: {book_title}"
             if replan:
                 plan_request += f"\n\nA plan may already exist and it needs rework. Reason and instructions:\n{query}"
             _ = script_planner_agent.invoke({"messages": [{"role": "user", "content": _with_brief(plan_request, title)}], "book_title": book_title}, config={"configurable": {"thread_id": f"{thread_id}::script_planner"}})
+            data_store.sync_up()  # the planner's file backend writes to the local root; push it to the store
         undesired_steps = runtime.store.search(("content_traces",), filter={"type": "failure", "agent_name": "script_drafter_agent"}) if runtime.store else None
         if undesired_steps:
             query += f"\n\n Previously there might have been steps, which did not lead to the most desired or optimal solution, make sure to take them into account:\n {undesired_steps}"
@@ -130,8 +131,7 @@ class DirectorTools:
         "Pause the workflow for the user's approve/reject decision on the drafted script"
         book_title = runtime.state.get("book_title")
         title = get_book_path(book_title)
-        with open(DATA_DIR / title / "script.md", "r", encoding="utf-8") as f:
-            script_content = f.read()
+        script_content = data_store.read_text(f"{title}/script.md")
 
         decision = interrupt({
             "action_requests": [{

@@ -37,6 +37,9 @@ AUDIO_ENGINEER_MODEL = "xiaomi/mimo-v2.6-flash"
 # Speech-to-text for YouTube sources (OpenRouter /audio/transcriptions)
 TRANSCRIPTION_MODEL = "x-ai/grok-stt-2.0"
 
+# Report writings
+REPORT_WRITER_MODEL = "minimax/minimax-m3.1-flash"
+
 # Chat (question answering over the selected sources)
 CHAT_MODEL = "baidu/ernie-5.5-flash-preview:free"
 FALLBACK_MODEL = "z-ai/glm-5.3-flash"
@@ -54,4 +57,5 @@ LL_EXTRACTOR_AGENT = "deepseek/deepseek-v4-flash-0731"
 SKILL_CONVERTER_MODEL = "tencent/hy4-flash"
 
 # Decision model used
-DECISION_JUDGE = "parallel/decisions-fast:free"
+DECISION_JUDGE = "respan/span-02"
+AUDIO_DECISION_JUDGE = "heygen/heygen-decision-1-turbo"

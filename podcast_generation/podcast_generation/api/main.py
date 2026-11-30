@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from podcast_generation.services import chat, db, generation, notebooks, reindex, sources
+from podcast_generation.services import chat, db, generation, notebooks, reindex, sources, reports
 from podcast_generation.settings import FRONTEND_DIST
 
 from .routes import router
@@ -19,6 +19,7 @@ async def lifespan(app: FastAPI):
     db.init()
     sources.recover_interrupted()
     generation.recover_interrupted()
+    reports.recover_interrupted()
     reindex.warn_if_stale()
     app.state.chat = chat.ChatEngine()  # connects to its checkpoint database on first use
     try:
@@ -34,6 +35,7 @@ app.include_router(router)
 @app.exception_handler(notebooks.NotebookError)
 @app.exception_handler(sources.SourceError)
 @app.exception_handler(generation.GenerationError)
+@app.exception_handler(reports.ReportError)
 async def _domain_error(_: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=getattr(exc, "status_code", 400))
 

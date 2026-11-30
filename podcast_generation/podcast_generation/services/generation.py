@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import re
-import shutil
 import threading
 import time
 from pathlib import Path
@@ -9,10 +8,11 @@ from pathlib import Path
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import Command
 
+from podcast_generation import data_store
 from podcast_generation.book_preprocessing import source_meta
 from podcast_generation.book_preprocessing.combined import members_of, prepare_combined_source
-from podcast_generation.book_preprocessing.digest import digest_book
-from podcast_generation.settings import DATA_DIR, project_path
+from podcast_generation.book_preprocessing.digest import digest_book_sync
+from podcast_generation.settings import project_path
 
 from . import chat, db, formats, notebooks, sources
 
@@ -119,10 +119,12 @@ def run_title(job: dict) -> str:
 
 
 def _busy_with(slugs: list[str]) -> bool:
-    """Whether an unfinished run already uses any of these sources, on its own or as part of a combined episode."""
     wanted = set(slugs)
-    for job in db.query("SELECT * FROM jobs WHERE kind = 'generate' AND status IN ('running', 'awaiting_approval')"):
-        if wanted & set(run_sources(job)):
+    for job in db.query("SELECT * FROM jobs WHERE kind='generate' AND status IN ('running','awaiting_approval')"):
+        if wanted & set(run_sources(job)):  
+            return True
+    for rep in db.query("SELECT source_slugs FROM reports WHERE status='running'"):
+        if wanted & set(rep["source_slugs"]): 
             return True
     return False
 
@@ -218,14 +220,13 @@ def start_generation(slugs: list[str], format_id: str | None = None, instruction
 
 def _archive_previous_run(slug: str) -> None:
     """Move the last run's working files aside so a new run starts fresh (nothing is deleted)."""
-    book_dir = DATA_DIR / slug
-    old = [book_dir / name for name in _RUN_ARTIFACTS if (book_dir / name).exists()]
+    old = [name for name in _RUN_ARTIFACTS if data_store.exists(f"{slug}/{name}")]
     if not old:
         return
-    target = book_dir / "archive" / time.strftime("%Y%m%d-%H%M%S")
-    target.mkdir(parents=True, exist_ok=True)
-    for path in old:
-        shutil.move(str(path), target / path.name)
+    target_rel = f"{slug}/archive/{time.strftime('%Y%m%d-%H%M%S')}"
+    data_store.makedirs(target_rel)
+    for name in old:
+        data_store.move(f"{slug}/{name}", f"{target_rel}/{name}")
 
 
 def submit_decision(job_id: str, approved: bool, feedback: str = "") -> dict:
@@ -246,10 +247,13 @@ def submit_decision(job_id: str, approved: bool, feedback: str = "") -> dict:
 def advance(job_id: str, decision: dict | None = None) -> None:
     """Run the job to its next human gate or to completion. Blocking: call from a worker thread."""
     try:
+        data_store.sync_down()  # the agents' file tools read the store's local view
         _advance(get_job(job_id), decision)
     except Exception as exc:  # noqa: BLE001 - recorded on the job for the UI
         log.exception("Job %s failed", job_id)
         _set(job_id, status="failed", gate=None, error=str(exc) or type(exc).__name__)
+    finally:
+        data_store.sync_up()  # push back whatever the agents wrote through their backends
 
 
 def _ensure_digest(job: dict) -> None:
@@ -263,7 +267,7 @@ def _ensure_digest(job: dict) -> None:
     title = run_title(job)
     _digesting.add(job["id"])
     try:
-        log.info(asyncio.run(digest_book(title)))
+        log.info(digest_book_sync(title))
     finally:
         _digesting.discard(job["id"])
 
@@ -339,13 +343,13 @@ def _stage(job: dict):
         first = {"messages": [("user", CONTENT_QUERY)], "active_agent": "call_expert_builder_agent", "book_title": title}
         return get_content_director(), config, first
 
-    script_path = DATA_DIR / slug / "script.md"
-    if not script_path.exists():
+    script_rel = f"{slug}/script.md"
+    if not data_store.exists(script_rel):
         raise RuntimeError("The script file is missing, so the audio cannot be produced.")
     first = {
         "book_title": run_title(job),
-        "expert_name": _expert_name(script_path.read_text(encoding="utf-8")),
-        "script": str(script_path),
+        "expert_name": _expert_name(data_store.read_text(script_rel)),
+        "script": str(data_store.local_path(script_rel)),
         "audio_result": "",
         "feedback": "",
     }
@@ -382,16 +386,14 @@ def _finish(job: dict, outcome: dict) -> None:
 
     slug = job["slug"]
     episode_id = db.new_id()
-    episodes_dir = DATA_DIR / slug / "episodes"
-    episodes_dir.mkdir(parents=True, exist_ok=True)
     # Copies: the workflow reuses one audio file name per source, which a later run would overwrite.
-    audio_copy = episodes_dir / f"{episode_id}{audio.suffix or '.mp3'}"
-    script_copy = episodes_dir / f"{episode_id}_script.md"
-    shutil.copy2(audio, audio_copy)
-    shutil.copy2(DATA_DIR / slug / "script.md", script_copy)
+    audio_rel_copy = f"{slug}/episodes/{episode_id}{audio.suffix or '.mp3'}"
+    script_rel_copy = f"{slug}/episodes/{episode_id}_script.md"
+    data_store.copy_into_store(audio, audio_rel_copy)  # the workflow's audio may sit outside the store (tmp)
+    data_store.copy(f"{slug}/script.md", script_rel_copy)
     db.insert("episodes", {
         "id": episode_id, "notebook_id": job["notebook_id"], "slug": slug, "title": (job.get("result") or {}).get("episode_title") or run_title(job),
-        "audio_path": str(audio_copy), "script_path": str(script_copy),
+        "audio_path": str(data_store.local_path(audio_rel_copy)), "script_path": str(data_store.local_path(script_rel_copy)),
         "job_id": job["id"], "created_at": db.now(),
     })
     _set(job["id"], status="done", gate=None, result={**(job.get("result") or {}), "episode_id": episode_id})
@@ -414,7 +416,11 @@ def delete_episode(episode_id: str) -> None:
         raise GenerationError("Unknown episode.", 404)
     for path in (episode.get("audio_path"), episode.get("script_path")):
         if path:
-            Path(path).unlink(missing_ok=True)
+            rel = data_store.relpath(path)
+            if data_store.exists(rel):
+                data_store.remove(rel)
+            else:
+                Path(path).unlink(missing_ok=True)
     statements = [("DELETE FROM episodes WHERE id = ?", [episode_id])]
     if episode.get("job_id"):
         statements.append(("DELETE FROM jobs WHERE id = ? AND status = 'done'", [episode["job_id"]]))

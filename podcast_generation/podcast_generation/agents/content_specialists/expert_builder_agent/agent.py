@@ -1,4 +1,4 @@
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 from pathlib import Path
 
 from langchain_openrouter import ChatOpenRouter
@@ -38,7 +38,7 @@ all_tools = [
 
 middlewares: List[AgentMiddleware[Any, Any, Any]] = [
     FilesystemFileSearchMiddleware(
-                root_path=str(DATA_DIR),
+                root_path=str(data_store.local_root()),
         use_ripgrep=True,
     ),
     ModelFallbackMiddleware(

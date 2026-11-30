@@ -1,33 +1,47 @@
 import json
 from pathlib import Path
 
-from podcast_generation.settings import DATA_DIR
+from podcast_generation import data_store
 
 BOOK_FILENAME = "book_content.md"
 META_FILENAME = "source.json"
 FULL_TEXT_MAX_WORDS = 50_000  # at most this many words: no chunking, the model reads the whole file
 
 
+def book_rel(slug: str) -> str:
+    """Store-relative path of the source's text file."""
+    return f"{slug}/{BOOK_FILENAME}"
+
+
+def meta_rel(slug: str) -> str:
+    """Store-relative path of the source's metadata file."""
+    return f"{slug}/{META_FILENAME}"
+
+
 def book_file(slug: str) -> Path:
-    return DATA_DIR / slug / BOOK_FILENAME
+    """Local path of the source's text file (the store's local view; see data_store)."""
+    return data_store.local_path(book_rel(slug))
 
 
 def meta_file(slug: str) -> Path:
-    return DATA_DIR / slug / META_FILENAME
+    return data_store.local_path(meta_rel(slug))
+
+
+def read_book(slug: str) -> str:
+    """The source's full text, read from the data store."""
+    return data_store.read_text(book_rel(slug))
 
 
 def read_meta(slug: str) -> dict:
     try:
-        return json.loads(meta_file(slug).read_text(encoding="utf-8"))
+        return json.loads(data_store.read_text(meta_rel(slug)))
     except (OSError, ValueError):
         return {}
 
 
 def write_meta(slug: str, **fields) -> dict:
     """Replace the source's facts (not merge: the previous source with this slug must leave nothing behind)."""
-    path = meta_file(slug)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(fields, indent=2), encoding="utf-8")
+    data_store.write_text(meta_rel(slug), json.dumps(fields, indent=2))
     return fields
 
 
@@ -37,7 +51,7 @@ def update_meta(slug: str, **fields) -> dict:
 
 
 def delete_meta(slug: str) -> None:
-    meta_file(slug).unlink(missing_ok=True)
+    data_store.remove(meta_rel(slug))
 
 
 def is_indexed(slug: str) -> bool:
@@ -53,7 +67,7 @@ def index_is_stale(slug: str) -> bool:
     """
     from .index_version import INDEX_VERSION
 
-    if not (is_indexed(slug) and book_file(slug).is_file()):
+    if not (is_indexed(slug) and data_store.is_file(book_rel(slug))):
         return False
     meta = read_meta(slug)
     # A video indexed before its chunks carried time stamps cannot be cited at a moment: rebuild it.

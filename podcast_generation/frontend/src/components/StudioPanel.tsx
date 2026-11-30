@@ -1,13 +1,23 @@
-import { AlertCircle, CheckCircle2, Loader2, Mic, PanelRightClose, PanelRightOpen, Trash2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, FileText, Loader2, Mic, PanelRightClose, PanelRightOpen, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { api, type FormatInfo, type GenerateOptions, type Job, type Source } from '../api'
+import { api, type Episode, type FormatInfo, type GenerateOptions, type Job, type ReportSummary, type Source } from '../api'
 import { POLL_FAST, POLL_IDLE, formatTime, usePolling } from '../hooks'
 import ApprovalModal from './ApprovalModal'
 import GenerateModal from './GenerateModal'
+import ReportModal from './ReportModal'
 
 // Jobs only change on their own while one is running. A job waiting for approval changes when the user decides,
 // and that action refreshes immediately.
 const jobsPace = (list: Job[]) => (list.some((j) => j.status === 'running') ? POLL_FAST : POLL_IDLE)
+// A report is written in the background, so its row only changes while it is running.
+const reportsPace = (list: ReportSummary[]) => (list.some((r) => r.status === 'running') ? POLL_FAST : POLL_IDLE)
+
+// One row of the studio's list: an episode run that is not finished (or failed), a finished episode, or a report.
+type Entry = { key: string; at: number; attention: boolean } & (
+  | { kind: 'job'; job: Job }
+  | { kind: 'episode'; episode: Episode }
+  | { kind: 'report'; report: ReportSummary }
+)
 
 interface Props {
   notebookId: string
@@ -23,6 +33,9 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
   const { data: episodes, refresh: refreshEpisodes } = usePolling(() => api.episodes(notebookId), POLL_IDLE, [])
   const [reviewId, setReviewId] = useState<string | null>(null)
   const [customizing, setCustomizing] = useState(false) // the "Customize podcast" dialog behind the Generate button
+  const { data: reports, refresh: refreshReports } = usePolling(() => api.reports(notebookId), reportsPace, [] as ReportSummary[])
+  const [customizingReport, setCustomizingReport] = useState(false) // the "Customize report" dialog
+  const [openReport, setOpenReport] = useState<ReportSummary | null>(null) // the report being read
 
   // The formats are files on the server: load them once. If they cannot be loaded the dialog says so and the server
   // makes the episode in its default format.
@@ -32,6 +45,21 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
     api.formats().then(
       (list) => {
         if (!cancelled) setFormats(list)
+      },
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // The report formats are files on the server too.
+  const [reportFormats, setReportFormats] = useState<FormatInfo[]>([])
+  useEffect(() => {
+    let cancelled = false
+    api.reportFormats().then(
+      (list) => {
+        if (!cancelled) setReportFormats(list)
       },
       () => undefined,
     )
@@ -76,6 +104,21 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
     await refreshJobs()
   }
 
+  // Starts the report from the dialog. A refusal (for example a source that is busy) is thrown back to the dialog.
+  async function generateReport(options: GenerateOptions) {
+    await api.createReport(notebookId, selectedSlugs, options)
+    await refreshReports()
+  }
+
+  async function removeReport(id: string) {
+    try {
+      await api.deleteReport(id)
+    } catch {
+      return // the list refreshes below either way; a report that is already gone just disappears
+    }
+    await refreshReports()
+  }
+
   async function removeJob(id: string) {
     try {
       await api.deleteJob(id)
@@ -107,9 +150,105 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
     )
   }
 
-  // A failed run is not activity any more: it is listed with the episodes, where it can be removed.
-  const visibleJobs = jobs.filter((j) => j.status !== 'failed').slice(0, 6)
-  const failedJobs = jobs.filter((j) => j.status === 'failed')
+  // Everything the studio has made or is making, in one list: runs in progress or failed, finished episodes and reports.
+  // A finished run is left out (its episode is listed instead). What waits for the user's review comes first, then newest first.
+  const entries: Entry[] = [
+    ...jobs.filter((j) => j.status !== 'done').map((job): Entry => ({ kind: 'job', key: `job:${job.id}`, at: job.created_at, attention: job.status === 'awaiting_approval', job })),
+    ...episodes.map((episode): Entry => ({ kind: 'episode', key: `episode:${episode.id}`, at: episode.created_at, attention: false, episode })),
+    ...reports.map((report): Entry => ({ kind: 'report', key: `report:${report.id}`, at: report.created_at, attention: false, report })),
+  ].sort((a, b) => Number(b.attention) - Number(a.attention) || b.at - a.at)
+
+  function renderEntry(entry: Entry) {
+    switch (entry.kind) {
+      case 'job': {
+        const j = entry.job
+        return (
+          <li key={entry.key} className={`card job ${j.status}`}>
+            {j.status === 'awaiting_approval' && (
+              <button
+                className="alert-bubble"
+                aria-label={`Review the ${j.gate?.type === 'audio' ? 'audio' : 'script'} of ${jobTitle(j)}`}
+                title={`Needs your review: open the ${j.gate?.type === 'audio' ? 'audio' : 'script'}`}
+                onClick={() => setReviewId(j.id)}
+              >
+                !
+              </button>
+            )}
+            <div className="card-top">
+              <span className="card-title">
+                <TypeIcon kind="episode" />
+                <strong>{jobTitle(j)}</strong>
+              </span>
+              {j.status === 'failed' ? (
+                <span className="card-actions">
+                  <AlertCircle size={16} className="bad" aria-label="Failed" />
+                  <button className="icon-btn danger" aria-label={`Delete failed episode ${jobTitle(j)}`} title="Delete" onClick={() => void removeJob(j.id)}>
+                    <Trash2 size={15} />
+                  </button>
+                </span>
+              ) : (
+                <StatusIcon status={j.status} />
+              )}
+            </div>
+            {formatLabel(j) && <span className="muted small">{formatLabel(j)}</span>}
+            {j.status === 'running' && <p className="muted small">{j.activity || 'Working'}…</p>}
+            {j.status === 'awaiting_approval' && (
+              <p className="muted small">{j.gate?.type === 'audio' ? 'The audio' : 'The script'} is ready for your review.</p>
+            )}
+            {j.status === 'failed' && <p className="bad small">{j.error || 'Something went wrong.'}</p>}
+          </li>
+        )
+      }
+      case 'episode': {
+        const e = entry.episode
+        return (
+          <li key={entry.key} className="card">
+            <div className="card-top">
+              <span className="card-title">
+                <TypeIcon kind="episode" />
+                <strong>{e.title}</strong>
+              </span>
+              <button className="icon-btn danger" aria-label={`Delete episode ${e.title}`} title="Delete" onClick={() => void removeEpisode(e.id)}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+            <span className="muted small">{formatTime(e.created_at)}</span>
+            <audio controls preload="none" src={e.audio_url} />
+          </li>
+        )
+      }
+      case 'report': {
+        const r = entry.report
+        const label = reportFormats.find((f) => f.id === r.format)?.label
+        return (
+          <li key={entry.key} className={`card${r.status === 'failed' ? ' job failed' : ''}`}>
+            <div className="card-top">
+              <span className="card-title">
+                <TypeIcon kind="report" />
+                {r.status === 'done' ? (
+                  <button className="link-btn" title="Open the report" onClick={() => setOpenReport(r)}>{r.title}</button>
+                ) : (
+                  <strong>{r.title}</strong>
+                )}
+              </span>
+              <span className="card-actions">
+                {r.status === 'running' && <Loader2 size={16} className="spin" aria-label="Writing" />}
+                {r.status === 'failed' && <AlertCircle size={16} className="bad" aria-label="Failed" />}
+                {r.status !== 'running' && (
+                  <button className="icon-btn danger" aria-label={`Delete report ${r.title}`} title="Delete" onClick={() => void removeReport(r.id)}>
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </span>
+            </div>
+            <span className="muted small">{label ? `${label} · ` : ''}{formatTime(r.created_at)}</span>
+            {r.status === 'running' && <p className="muted small">Writing the report…</p>}
+            {r.status === 'failed' && <p className="bad small">{r.error || 'Something went wrong.'}</p>}
+          </li>
+        )
+      }
+    }
+  }
 
   return (
     <aside className="panel" aria-label="Studio">
@@ -124,82 +263,35 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
         <button className="btn action" disabled={selectedSlugs.length === 0 || busySelected} title={generateHint || 'Generate a podcast episode from the selected sources'} onClick={() => setCustomizing(true)}>
           <Mic size={20} /> Generate podcast
         </button>
+        <button className="btn action" disabled={selectedSlugs.length === 0} title={selectedSlugs.length === 0 ? 'Select a source to write a report about it' : 'Write a report from the selected sources'} onClick={() => setCustomizingReport(true)}>
+          <FileText size={20} /> Generate report
+        </button>
       </div>
       {generateHint && <p className="muted small hint">{generateHint}</p>}
 
-      {visibleJobs.length > 0 && (
-        <section>
-          <h3 className="section-title">Activity</h3>
-          <ul className="cards">
-            {visibleJobs.map((j) => (
-              <li key={j.id} className={`card job ${j.status}`}>
-                {j.status === 'awaiting_approval' && (
-                  <button
-                    className="alert-bubble"
-                    aria-label={`Review the ${j.gate?.type === 'audio' ? 'audio' : 'script'} of ${jobTitle(j)}`}
-                    title={`Needs your review: open the ${j.gate?.type === 'audio' ? 'audio' : 'script'}`}
-                    onClick={() => setReviewId(j.id)}
-                  >
-                    !
-                  </button>
-                )}
-                <div className="card-top">
-                  <strong>Episode · {jobTitle(j)}</strong>
-                  <StatusIcon status={j.status} />
-                </div>
-                {formatLabel(j) && <span className="muted small">{formatLabel(j)}</span>}
-                {j.status === 'running' && <p className="muted small">{j.activity || 'Working'}…</p>}
-                {j.status === 'awaiting_approval' && (
-                  <p className="muted small">{j.gate?.type === 'audio' ? 'The audio' : 'The script'} is ready for your review.</p>
-                )}
-                {j.status === 'done' && (
-                  <p className="muted small">Episode ready — find it below.</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
       <section>
-        <h3 className="section-title">Episodes</h3>
-        {episodes.length === 0 && failedJobs.length === 0 ? (
+        <h3 className="section-title">Generations</h3>
+        {entries.length === 0 ? (
           <div className="empty compact">
-            <p>Generated episodes will be saved here.</p>
-            <p className="muted">Select one source and choose Generate podcast.</p>
+            <p>Generated episodes and reports will be saved here.</p>
+            <p className="muted">Select sources, then choose Generate podcast or Generate report.</p>
           </div>
         ) : (
-          <ul className="cards">
-            {failedJobs.map((j) => (
-              <li key={j.id} className="card job failed">
-                <div className="card-top">
-                  <strong>{jobTitle(j)}</strong>
-                  <span className="card-actions">
-                    <AlertCircle size={16} className="bad" aria-label="Failed" />
-                    <button className="icon-btn danger" aria-label={`Delete failed episode ${jobTitle(j)}`} title="Delete" onClick={() => void removeJob(j.id)}>
-                      <Trash2 size={15} />
-                    </button>
-                  </span>
-                </div>
-                {formatLabel(j) && <span className="muted small">{formatLabel(j)}</span>}
-                <p className="bad small">{j.error || 'Something went wrong.'}</p>
-              </li>
-            ))}
-            {episodes.map((e) => (
-              <li key={e.id} className="card">
-                <div className="card-top">
-                  <strong>{e.title}</strong>
-                  <button className="icon-btn danger" aria-label={`Delete episode ${e.title}`} title="Delete" onClick={() => void removeEpisode(e.id)}>
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-                <span className="muted small">{formatTime(e.created_at)}</span>
-                <audio controls preload="none" src={e.audio_url} />
-              </li>
-            ))}
-          </ul>
+          <ul className="cards">{entries.map(renderEntry)}</ul>
         )}
       </section>
+
+      {customizingReport && (
+        <GenerateModal
+          kind="report"
+          formats={reportFormats}
+          sourceCount={selectedSlugs.length}
+          onClose={() => setCustomizingReport(false)}
+          onGenerate={generateReport}
+        />
+      )}
+
+      {openReport && <ReportModal reportId={openReport.id} title={openReport.title} onClose={() => setOpenReport(null)} />}
 
       {customizing && (
         <GenerateModal
@@ -220,6 +312,17 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
         />
       )}
     </aside>
+  )
+}
+
+/** Tells the kinds of generation apart in the list: the same icons as the two Generate buttons. */
+function TypeIcon({ kind }: { kind: 'episode' | 'report' }) {
+  const Icon = kind === 'episode' ? Mic : FileText
+  const label = kind === 'episode' ? 'Episode' : 'Report'
+  return (
+    <span className="gen-icon" title={label}>
+      <Icon size={16} aria-label={label} />
+    </span>
   )
 }
 

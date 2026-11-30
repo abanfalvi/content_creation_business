@@ -14,13 +14,10 @@ are given, and a different set of sources gets a different folder.
 """
 from __future__ import annotations
 
-import glob
-from pathlib import Path
-
+from podcast_generation import data_store
 from podcast_generation.agents.content_specialists.utils import get_book_path
-from podcast_generation.settings import DATA_DIR
 
-from .source_meta import BOOK_FILENAME, book_file, read_meta, write_meta
+from .source_meta import BOOK_FILENAME, book_rel, read_meta, write_meta
 
 COMBINED_KIND = "combined"
 MAX_TITLE_CHARS = 90
@@ -42,11 +39,11 @@ def members_of(slug: str) -> list[dict]:
     return list(meta.get("members") or []) if meta.get("kind") == COMBINED_KIND else []
 
 
-def _member_file(slug: str) -> Path:
-    files = sorted(glob.glob(str(DATA_DIR / slug / f"*{BOOK_FILENAME}")))
+def _member_file(slug: str) -> str:
+    files = data_store.glob(f"{slug}/*{BOOK_FILENAME}")
     if not files:
         raise FileNotFoundError(f"No *{BOOK_FILENAME} found in data/{slug}/. Preprocess the source first.")
-    return Path(files[0])
+    return data_store.relpath(files[0])
 
 
 def prepare_combined_source(sources: list[dict]) -> tuple[str, str]:
@@ -65,7 +62,7 @@ def prepare_combined_source(sources: list[dict]) -> tuple[str, str]:
     slug = get_book_path(title)
     n = len(members)
 
-    raws = [_member_file(m["slug"]).read_text(encoding="utf-8") for m in members]
+    raws = [data_store.read_text(_member_file(m["slug"])) for m in members]
     bodies = [raw.strip("\n") for raw in raws]
     leading = [len(raw) - len(raw.lstrip("\n")) for raw in raws]  # blank lines dropped from the top of each source
 
@@ -99,10 +96,9 @@ def prepare_combined_source(sources: list[dict]) -> tuple[str, str]:
         out += [BANNER.format(i=i, n=n, title=m["title"]), *body.split("\n"), END_BANNER.format(i=i, n=n), ""]
     text = "\n".join(out).rstrip("\n") + "\n"
 
-    target = book_file(slug)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists() or target.read_text(encoding="utf-8") != text:
-        target.write_text(text, encoding="utf-8")
+    target_rel = book_rel(slug)
+    if not data_store.is_file(target_rel) or data_store.read_text(target_rel) != text:
+        data_store.write_text(target_rel, text)
     # Searchable if any member is; the members that are not (short transcripts) are only in the text file.
     write_meta(slug, kind=COMBINED_KIND, members=members, indexed=any(m["indexed"] for m in members), title=title)
     return slug, title

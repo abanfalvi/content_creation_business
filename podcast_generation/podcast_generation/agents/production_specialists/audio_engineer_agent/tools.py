@@ -9,7 +9,8 @@ from langgraph.types import Command
 
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from podcast_generation.settings import DATA_DIR, E2B_TEMPLATE, SKILLS_DIR, project_path
+from podcast_generation import data_store
+from podcast_generation.settings import E2B_TEMPLATE, SKILLS_DIR, project_path
 
 from ..voice_tools import VoiceAgentsTools
 from .state import AudioEngineerState
@@ -92,7 +93,7 @@ def _tail(text: str, limit: int = 4000) -> str:
 def _data_file(path: str) -> Path:
     """Resolve a path the model gave for a local file; it must be inside the project's data/ folder."""
     resolved = project_path(path).resolve()
-    if not resolved.is_relative_to(DATA_DIR.resolve()):
+    if not resolved.is_relative_to(data_store.local_root().resolve()):
         raise ValueError(f"{path} is outside the data/ folder")
     return resolved
 
@@ -116,13 +117,15 @@ class AudioEngineerTools:
         silence_pacing: int,
         transitions: int,
         technical_compliance: int,
-        evidence: str,
+        evidence: dict[str, str],
         runtime: ToolRuntime,
         audio_edited: bool = False,
         audio_path: str | None = None
     ) -> Command:
         """Record your rubric assessment after listening to the current audio.
-        Score each dimension 1-5 and cite what you heard as evidence for each.
+        Score each dimension 1-5 and give evidence for each one as a map keyed by
+        dimension name (loudness_consistency, noise_clarity, silence_pacing,
+        transitions, technical_compliance), e.g. {"transitions": "hard cut at ~2:10"}.
         audio_path must be the finished episode as a local data/... file.
         Audio path is optional if the audio was not edited."""
         if audio_edited:
