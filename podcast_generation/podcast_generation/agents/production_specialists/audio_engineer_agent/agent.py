@@ -11,20 +11,18 @@ from langchain.agents.middleware import wrap_model_call, ModelRequest, ModelResp
 
 from .tools import AudioEngineerTools
 from .state import AudioEngineerState
-from ...models import AUDIO_ENGINEER_MODEL, track
+from ...models import AUDIO_ENGINEER_MODEL, track, versioned_prompt, prompt_link, link_prompts
 from ..utils import checkpointer
 
 
 
-with open(Path(__file__).parent / "prompt.md", "r", encoding="utf-8") as f:
-    SYSTEM_PROMPT = f.read()
+SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("audio_engineer/system", Path(__file__).parent / "prompt.md")
 
 # Appended to the system prompt (not formatted, so braces in it are safe).
-with open(Path(__file__).parent / "remotion_prompt.md", "r", encoding="utf-8") as f:
-    SYSTEM_PROMPT += "\n\n" + f.read()
+REMOTION_PROMPT, REMOTION_PROMPT_VERSION = versioned_prompt("audio_engineer/remotion", Path(__file__).parent / "remotion_prompt.md")
+SYSTEM_PROMPT += "\n\n" + REMOTION_PROMPT
 
-with open(Path(__file__).parent / "review_prompt.md", "r", encoding="utf-8") as f:
-    REVIEW_PROMPT = f.read()
+REVIEW_PROMPT, REVIEW_PROMPT_VERSION = versioned_prompt("audio_engineer/review", Path(__file__).parent / "review_prompt.md")
 
 audio_engineer_model = ChatOpenRouter(
     model=AUDIO_ENGINEER_MODEL,
@@ -81,6 +79,7 @@ def apply_step_config(
 
     # Inject system prompt and step-specific tools
     if step_prompt:
+        link_prompts(REVIEW_PROMPT_VERSION)  # the review step swaps in REVIEW_PROMPT, the only step prompt
         print("System prompt changed")
         request = request.override(
             system_prompt=step_prompt,
@@ -99,6 +98,7 @@ audio_engineer = create_agent(
     state_schema=AudioEngineerState,
     system_prompt=SYSTEM_PROMPT,
     middleware=[
+        prompt_link(SYSTEM_PROMPT_VERSION, REMOTION_PROMPT_VERSION),
         apply_step_config,
         FilesystemFileSearchMiddleware(
             root_path=str(data_store.local_root()),

@@ -5,11 +5,11 @@ from langchain.agents.middleware import dynamic_prompt, ModelFallbackMiddleware
 from langchain_openrouter import ChatOpenRouter
 from langgraph.config import get_config
 
-from ..models import CHAT_MODEL, track, FALLBACK_MODEL
+from ..models import CHAT_MODEL, track, FALLBACK_MODEL, versioned_prompt, prompt_link
 from .guardrail import check_grounding
 from .tools import QAChatAgentTools
 
-SYSTEM_PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
+SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("qa_chat/system", Path(__file__).parent / "prompt.md")
 
 all_tools = [
     QAChatAgentTools.keyword_search_sources,
@@ -41,6 +41,7 @@ def build_qa_chat_agent(model, checkpointer):
         tools=all_tools,
         system_prompt=SYSTEM_PROMPT,
         middleware=[
+            prompt_link(SYSTEM_PROMPT_VERSION),
             _prompt_with_context,
             check_grounding,
             ModelFallbackMiddleware(

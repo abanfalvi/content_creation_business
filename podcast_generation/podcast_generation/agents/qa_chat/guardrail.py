@@ -11,8 +11,11 @@ answer and sends the turn back to the model with feedback, up to MAX_GROUNDING_A
 per turn. A judge outage fails open: the answer stands.
 """
 
+import logging
 import os
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import after_agent
@@ -21,7 +24,9 @@ from langgraph.runtime import Runtime
 from openrouter import OpenRouter
 from openrouter.components import DecisionsNoulAnswer, DecisionsNoulQuestionTypedDict
 
-from ..models import DECISION_JUDGE
+from podcast_generation.services import llm_usage
+
+from ..models import DECISION_JUDGE, set_span_details, track_call
 
 MAX_GROUNDING_ATTEMPTS = 3   # send-backs per turn; afterwards the last answer is accepted as-is
 GROUNDED_THRESHOLD = 0.6     # P(grounded) the judge must return for the answer to stand
@@ -120,8 +125,13 @@ GROUNDED_QUESTION: DecisionsNoulQuestionTypedDict = {
 }
 
 
+@track_call(name="guardrail.grounding_judge", tags=["guardrail", "judge"], metadata={"model": DECISION_JUDGE, "threshold": GROUNDED_THRESHOLD})
 def _grounded_probability(judged: dict[str, Any]) -> float | None:
-    """P(answer is grounded) from the decision model, or None when it cannot answer (fail open)."""
+    """P(answer is grounded) from the decision model, or None when it cannot answer (fail open).
+
+    Tracked as its own Opik span — the raw decisions-API call bypasses LangChain callbacks — and the
+    returned probability lands as the span's output, so the judge's verdict is visible per chat turn.
+    """
     try:
         with OpenRouter(api_key=os.environ.get("OPENROUTER_API_KEY")) as client:
             res = client.alpha.decisions.create(
@@ -129,13 +139,16 @@ def _grounded_probability(judged: dict[str, Any]) -> float | None:
                 questions={"grounded": GROUNDED_QUESTION},
                 state=judged,
             )
+        llm_usage.charge_usage(res)
         answer = res.answers.get("grounded")
         if not isinstance(answer, DecisionsNoulAnswer):
-            print(f"[check_grounding] judge gave no yes/no answer ({type(answer).__name__}), skipping verification")
+            set_span_details(metadata={"fail_open": f"judge gave no yes/no answer ({type(answer).__name__})"})
+            log.warning("Grounding judge gave no yes/no answer (%s); failing open", type(answer).__name__)
             return None
         return answer.noul
     except Exception as err:  # a judge outage must not block or loop the agent
-        print(f"[check_grounding] judge call failed, skipping verification: {err}")
+        set_span_details(metadata={"fail_open": f"judge call failed: {err}"})
+        log.warning("Grounding judge call failed, failing open: %s", err)
         return None
 
 
@@ -169,6 +182,7 @@ def check_grounding(state: AgentState, runtime: Runtime) -> dict[str, Any] | Non
     if answer is None:
         return None
     if _turn_attempts(messages) >= MAX_GROUNDING_ATTEMPTS:
+        log.warning("Grounding guardrail out of attempts (%d); shipping the last answer", MAX_GROUNDING_ATTEMPTS)
         return None  # out of retries: ship the last answer
     findings = _findings(messages)
     judged = {

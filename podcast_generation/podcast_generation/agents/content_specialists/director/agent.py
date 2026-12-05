@@ -1,6 +1,9 @@
 
+import logging
 from functools import cache
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import wrap_model_call, ModelRequest, ModelResponse, FilesystemFileSearchMiddleware
@@ -14,14 +17,13 @@ from .step_prompts import ContentDirectorPrompt
 from .state import MultiAgentState
 from ..expert_builder_agent.agent import expert_builder_agent
 from ..script_drafter_agent.agent import script_drafter_agent
-from ...models import DIRECTOR_MODEL, track
+from ...models import DIRECTOR_MODEL, track, versioned_prompt, prompt_link
 from podcast_generation.settings import SKILLS_DIR
 from ..utils import checkpointer
 
 
 
-with open(Path(__file__).parent / "prompt.md", "r", encoding="utf-8") as f:
-    SYSTEM_PROMPT = f.read()
+SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("content_director/system", Path(__file__).parent / "prompt.md")
 
 director_model = ChatOpenRouter(
     model=DIRECTOR_MODEL,
@@ -53,7 +55,7 @@ STEP_CONFIG = {
     # set current step/ active agent to this, when needed, during invoke method
     "edit_prompts_skills": {
         "prompt": "",
-        "tools": [DirectorTools.edit_subagents_system_prompt, DirectorTools.read_subagents_system_prompt, DirectorTools.update_specialist_skills, *content_skills_search.tools],
+        "tools": [DirectorTools.update_specialist_skills, *content_skills_search.tools],
         "requires": [],
     },
     "review_expert_profile": {
@@ -160,9 +162,9 @@ def apply_step_config(
     """Configure agent behavior based on the current step."""
     active_agent = request.state.get("active_agent")
     if active_agent not in STEP_CONFIG:
-        print(f"Active agent {active_agent!r} is not a known step, falling back to {DEFAULT_STEP!r}")
+        log.warning("Active agent %r is not a known step, falling back to %r", active_agent, DEFAULT_STEP)
         active_agent = DEFAULT_STEP
-    print("Active agent is", active_agent)
+    log.info("Active agent is %s", active_agent)
     thread_id = request.runtime.execution_info.thread_id
 
     # Look up step configuration
@@ -210,7 +212,7 @@ def apply_step_config(
 
     return handler(request)
 
-# UNHOOKED (memory / self-evolution): read/edit_subagents_system_prompt, update_specialist_skills and
+# UNHOOKED (memory / self-evolution): update_specialist_skills and
 # save_learnable_traces are defined in DirectorTools but not registered here, and no store is passed below.
 all_tools = [
     DirectorTools.call_expert_builder_agent,
@@ -227,6 +229,7 @@ def get_director_agent():
         system_prompt=SYSTEM_PROMPT,
         state_schema=MultiAgentState,
         middleware=[
+            prompt_link(SYSTEM_PROMPT_VERSION),
             apply_step_config,
             # UNHOOKED (self-evolution): content_skills_search (skill lookup for editing skills)
         ],

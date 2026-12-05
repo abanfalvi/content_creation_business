@@ -5,7 +5,6 @@ from langchain_core.messages import ToolMessage
 from langchain.tools import tool, ToolRuntime
 from typing import Literal, Optional
 import uuid
-from pathlib import Path
 
 from .state import MultiAgentState
 from ..expert_builder_agent.agent import expert_builder_agent
@@ -13,9 +12,6 @@ from ..script_drafter_agent.agent import script_drafter_agent
 from ..script_planner_agent.agent import script_planner_agent
 from ..utils import get_book_path
 from podcast_generation.services.formats import read_brief
-
-# content_specialists/ — each specialist keeps its prompt at <agent_name>/prompt.md
-AGENTS_DIR = Path(__file__).resolve().parents[1]
 
 def _with_brief(query: str, slug: str) -> str:
     """The query with the run's episode brief (format and custom instructions) appended, if the run has one.
@@ -84,37 +80,6 @@ class DirectorTools:
                 "active_agent": "human_review",
             }
         )
-
-    @tool
-    @staticmethod
-    def edit_subagents_system_prompt(agent_name: Literal["expert_builder_agent", "script_drafter_agent"], text_to_replace: str, text_to_replace_with: str, runtime: ToolRuntime[None, MultiAgentState]):
-        "Edit the system prompt of a specific specialist agent"
-        if not runtime.state.get("system_prompt_read"):
-            return "Error: you must call read_subagents_system_prompt before editing. Call it now."
-        path = AGENTS_DIR / agent_name / "prompt.md"
-        with open(path, "r", encoding="utf-8") as f:
-            agent_prompt = f.read()
-        count = agent_prompt.count(text_to_replace)
-        if count == 0:
-            return f"Error: old_string not found in {path}. Read the file again and copy the exact text to replace."
-        if count > 1:
-            return f"Error: old_string matches {count} locations in {path}. Include more surrounding context so it's unique."
-        new_content = agent_prompt.replace(text_to_replace, text_to_replace_with)
-
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(new_content)
-        return Command(update={
-            "messages": [ToolMessage(content=f"{agent_name} system prompt has been updated", tool_call_id=runtime.tool_call_id)],
-            "system_prompt_read": True,
-        })
-
-    @tool
-    @staticmethod
-    def read_subagents_system_prompt(agent_name: Literal["expert_builder_agent", "script_drafter_agent"]):
-        "Read the system prompt of a specific specialist agent"
-        with open(AGENTS_DIR / agent_name / "prompt.md", "r", encoding="utf-8") as f:
-            agent_prompt = f.read()
-        return agent_prompt
 
     @tool
     @staticmethod

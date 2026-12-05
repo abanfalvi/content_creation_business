@@ -6,8 +6,13 @@ import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from podcast_generation.agents.models import TRANSCRIPTION_MODEL
+from podcast_generation.agents.models import (
+    TRANSCRIPTION_MODEL,
+    set_span_details,
+    track_call,
+)
 from podcast_generation.media import ensure_ffmpeg
+from podcast_generation.services import llm_usage
 from podcast_generation.settings import require_env
 
 CHUNK_SECONDS = 300      # audio is sent in parts of about this length: providers time out after about a minute
@@ -185,8 +190,30 @@ def split_audio(audio: Path, out_dir: Path) -> list[tuple[float, Path]]:
 
 
 # Transcription --------------------------------------------------------------------
+@track_call(name="openrouter.stt.transcribe", tags=["stt"], capture_output=False, ignore_arguments=["client", "retries"])
+async def _transcribe_part(client, part: int, path: Path, model: str, retries) -> str:
+    """One audio part through OpenRouter's STT endpoint, as its own Opik span (the raw SDK call bypasses LangChain callbacks).
+
+    The audio payload and the full transcript are not logged; the span records the part's size and the transcript length.
+    """
+    from openrouter import components
+
+    data = base64.b64encode(await asyncio.to_thread(path.read_bytes)).decode()
+    res = await client.stt.create_transcription_async(
+        input_audio=components.STTInlineInputAudio(data=data, format="mp3"),
+        model=model, retries=retries, timeout_ms=120_000,
+    )
+    llm_usage.charge_usage(res)  # a no-op unless a run is in progress: a video is normally transcribed when it is added
+    set_span_details(
+        input={"part": part + 1, "file": path.name, "audio_bytes": path.stat().st_size},
+        metadata={"model": model},
+        output={"transcript_chars": len(res.text)},
+    )
+    return res.text.strip()
+
+
 async def _transcribe_parts(parts: list[Path], on_progress=lambda done, total: None) -> list[str]:
-    from openrouter import OpenRouter, components, utils
+    from openrouter import OpenRouter, utils
 
     # Failed requests are retried with backoff, but not for an hour (the SDK default).
     retries = utils.RetryConfig("backoff", utils.BackoffStrategy(1000, 30_000, 1.5, 180_000), True)
@@ -197,17 +224,13 @@ async def _transcribe_parts(parts: list[Path], on_progress=lambda done, total: N
         async def transcribe(i: int, path: Path) -> str:
             nonlocal finished
             async with limit:
-                data = base64.b64encode(await asyncio.to_thread(path.read_bytes)).decode()
                 try:
-                    res = await client.stt.create_transcription_async(
-                        input_audio=components.STTInlineInputAudio(data=data, format="mp3"),
-                        model=TRANSCRIPTION_MODEL, retries=retries, timeout_ms=120_000,
-                    )
+                    text = await _transcribe_part(client, i, path, TRANSCRIPTION_MODEL, retries)
                 except Exception as exc:  # noqa: BLE001 - say which part failed
                     raise VideoError(f"Transcribing part {i + 1} of {len(parts)} failed: {_message(exc)}") from exc
                 finished += 1
                 on_progress(finished, len(parts))
-                return res.text.strip()
+                return text
 
         tasks = [asyncio.create_task(transcribe(i, p)) for i, p in enumerate(parts)]
         try:

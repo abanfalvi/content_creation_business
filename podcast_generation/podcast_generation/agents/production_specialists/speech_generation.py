@@ -1,4 +1,4 @@
-
+import logging
 import os
 import re
 from functools import cache
@@ -26,6 +26,7 @@ from ..content_specialists.utils import get_book_path
 
 from langgraph.graph import StateGraph, START, END
 
+log = logging.getLogger(__name__)
 
 PASS_AVERAGE_SCORE = 4.0  # the rubric average an episode needs to ship
 MAX_REVIEW_ATTEMPTS = 3   # after this many failing passes, the best version ships anyway
@@ -138,9 +139,9 @@ def lessons_learned_node(state: VoiceWorkflowState, *, store: BaseStore | None, 
         if sandbox_id:
             kill_sandbox(sandbox_id)
         else:
-            print("No sandbox was used, none had to be killed")
+            log.info("No sandbox was used, none had to be killed")
     except Exception as error:
-        print(f"The sandbox could not be killed, reason: {error}")
+        log.warning("The sandbox could not be killed, reason: %s", error)
 
     # Self-evolution is unhooked: without a store only the sandbox cleanup above runs.
     if store is None:

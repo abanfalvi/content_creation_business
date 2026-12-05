@@ -133,6 +133,22 @@ export interface Preference {
   evidence: string
 }
 
+/** What the model calls behind one chat, report or episode run cost, in USD. */
+export interface CostRow {
+  id: string
+  title: string
+  cost: number
+  created_at: number
+}
+
+/** What a notebook's chats, reports and episode runs have cost so far (GET /notebooks/:id/llm-usage). */
+export interface LlmUsage {
+  total: number
+  chats: CostRow[]
+  reports: (CostRow & { format: string; status: ReportStatus })[]
+  podcasts: (CostRow & { status: JobStatus })[]
+}
+
 export interface ContextUsage {
   used: number
   window: number
@@ -207,6 +223,7 @@ export const api = {
   messages: (id: string) => request<ChatMessage[]>(`/chat/sessions/${id}/messages`),
   preferences: (notebookId: string) => request<Preference[]>(`/notebooks/${notebookId}/preferences`),
   deletePreference: (id: string) => request<void>(`/preferences/${id}`, { method: 'DELETE' }),
+  llmUsage: (notebookId: string) => request<LlmUsage>(`/notebooks/${notebookId}/llm-usage`),
   contextUsage: (id: string) => request<ContextUsage>(`/chat/sessions/${id}/context`),
 
   formats: () => request<FormatInfo[]>('/formats'),

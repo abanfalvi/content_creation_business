@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from podcast_generation import data_store
-from podcast_generation.services import chat, formats, generation, notebooks, preferences, sources, reports
+from podcast_generation.services import chat, formats, generation, llm_usage, notebooks, preferences, sources, reports
 
 router = APIRouter(prefix="/api")
 
@@ -64,6 +64,13 @@ def get_notebook(notebook_id: str):
 @router.patch("/notebooks/{notebook_id}")
 def rename_notebook(notebook_id: str, body: TitleRequest):
     return notebooks.rename_notebook(notebook_id, body.title)
+
+
+@router.get("/notebooks/{notebook_id}/llm-usage")
+def notebook_llm_usage(notebook_id: str):
+    """What the model calls behind each chat, report and episode of the notebook have cost, in USD."""
+    notebooks.require_notebook(notebook_id)
+    return llm_usage.notebook_costs(notebook_id)
 
 
 @router.delete("/notebooks/{notebook_id}", status_code=204)

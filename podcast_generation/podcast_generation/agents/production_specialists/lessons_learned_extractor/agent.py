@@ -5,11 +5,10 @@ from langchain_openrouter import ChatOpenRouter
 
 from .tools import LessonsLearnedExtracterAgentTools
 from .state import LLExtractorState
-from ...models import LL_EXTRACTOR_AGENT
+from ...models import LL_EXTRACTOR_AGENT, versioned_prompt
 
 
-with open(Path(__file__).parent / "prompt.md", "r", encoding="utf-8") as f:
-    PROMPT_TEMPLATE = f.read()
+PROMPT_TEMPLATE, PROMPT_TEMPLATE_VERSION = versioned_prompt("lessons_learned_extractor/request", Path(__file__).parent / "prompt.md")
 
 
 def build_lessons_learned_extractor_agent(store):

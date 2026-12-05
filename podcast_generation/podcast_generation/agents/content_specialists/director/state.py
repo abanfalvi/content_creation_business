@@ -16,5 +16,4 @@ DirectorStep = Literal[
 class MultiAgentState(AgentState):
     """State for the director's multi-agent workflow."""
     active_agent: NotRequired[DirectorStep]
-    system_prompt_read: NotRequired[bool]
     book_title: NotRequired[str]

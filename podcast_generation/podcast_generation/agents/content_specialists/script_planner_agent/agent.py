@@ -1,7 +1,9 @@
-from podcast_generation import data_store
+import logging
+import os
 from pathlib import Path
 from typing import Any
-import os
+
+from podcast_generation import data_store
 
 from langchain_openrouter import ChatOpenRouter
 from langchain.agents import create_agent, AgentState
@@ -23,13 +25,15 @@ from openrouter.components import (
 )
 
 from .state import ScriptPlannerState
-from ...models import SCRIPT_PLANNER_MODEL, track, DECISION_JUDGE
+from ...models import SCRIPT_PLANNER_MODEL, track, track_call, DECISION_JUDGE, versioned_prompt, prompt_link
 from ..utils import checkpointer, get_book_path
+from podcast_generation.services import llm_usage
 from podcast_generation.services.formats import plan_criteria
 
 
-with open(Path(__file__).parent / "prompt.md", "r", encoding="utf-8") as f:
-    SYSTEM_PROMPT = f.read()
+SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("script_planner/system", Path(__file__).parent / "prompt.md")
+
+log = logging.getLogger(__name__)
 
 script_planner_model = ChatOpenRouter(
     model=SCRIPT_PLANNER_MODEL,
@@ -102,6 +106,19 @@ def _send_back(attempts: int, message: str) -> dict[str, Any]:
     }
 
 
+@track_call(name="script_planner.verify_artifact", tags=["judge"], metadata={"model": DECISION_JUDGE, "threshold": READY_THRESHOLD})
+def _judge_artifact(judged_state: dict[str, Any], question: DecisionsNoulQuestionTypedDict) -> DecisionsResponse:
+    """The raw decisions-API call, as its own Opik span: the judge is not a LangChain model, so the graph tracer never sees it."""
+    with OpenRouter(api_key=os.environ.get("OPENROUTER_API_KEY")) as client:
+        res = client.alpha.decisions.create(
+            model=DECISION_JUDGE,
+            questions={"artifact_ready": question},
+            state=judged_state,
+        )
+    llm_usage.charge_usage(res)
+    return res
+
+
 @after_agent(can_jump_to=["model"], state_schema=ScriptPlannerState)
 def verify_artifact(state: ScriptPlannerState, runtime: Runtime) -> dict[str, Any] | None:
     attempts = state.get("verify_attempts", 0)
@@ -130,19 +147,14 @@ def verify_artifact(state: ScriptPlannerState, runtime: Runtime) -> dict[str, An
         judged_state["note"] = f"Only the first {MAX_JUDGE_CHARS} of {len(content)} characters are shown."
 
     try:
-        with OpenRouter(api_key=os.environ.get("OPENROUTER_API_KEY")) as client:
-            res = client.alpha.decisions.create(
-                model=DECISION_JUDGE,
-                questions={"artifact_ready": question},
-                state=judged_state,
-            )
+        res = _judge_artifact(judged_state, question)
     except Exception as err:  # judge outage must not block or loop the agent
-        print(f"[verify_artifact] judge call failed, skipping verification: {err}")
+        log.warning("[verify_artifact] judge call failed, skipping verification: %s", err)
         return None
 
     answer = res.answers.get("artifact_ready")
     if not isinstance(answer, DecisionsNoulAnswer):
-        print(f"[verify_artifact] judge gave no yes/no answer ({type(answer).__name__}), skipping verification")
+        log.warning("[verify_artifact] judge gave no yes/no answer (%s), skipping verification", type(answer).__name__)
         return None
 
     if answer.noul >= READY_THRESHOLD:
@@ -157,6 +169,7 @@ def verify_artifact(state: ScriptPlannerState, runtime: Runtime) -> dict[str, An
 
 
 middleware: list[AgentMiddleware[Any, Any, Any]] = [
+    prompt_link(SYSTEM_PROMPT_VERSION),
     file_manager_middleware,
     verify_artifact,
     ModelFallbackMiddleware(

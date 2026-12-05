@@ -12,10 +12,10 @@ from podcast_generation.agents.qa_chat.agent import build_qa_chat_agent
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_model as build_chat_model
 from podcast_generation.agents.qa_chat.guardrail import is_feedback
 from podcast_generation.agents.qa_chat.tools import slug_for_model
-from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL
+from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL, track_call
 from podcast_generation.settings import checkpoint_db
 
-from . import db, notebooks
+from . import db, llm_usage, notebooks
 from .context_usage import context_window, count_context_tokens
 from . import preferences
 
@@ -137,6 +137,19 @@ class ChatEngine:
 
         `selected_sources` are the ready source rows (slug, title, kind) the user has selected; `unindexed_slugs`
         are the subset with no search index (short transcripts), which the agent reads whole."""
+        cost = llm_usage.CostCallback()  # every model call of the turn: the agent, the guardrail and its retries, the chat's name
+        with llm_usage.charging(cost):
+            try:
+                async for event in self._turn(session_id, message, selected_sources, notebook_id, unindexed_slugs, cost):
+                    yield event
+            finally:  # a failed or abandoned turn has cost money too; nothing to add if the turn already recorded its cost
+                llm_usage.store("sessions", session_id, cost)
+
+    async def _turn(
+        self, session_id: str, message: str, selected_sources: Sequence[dict], notebook_id, unindexed_slugs: Sequence[str],
+        cost: llm_usage.CostCallback,
+    ) -> AsyncIterator[dict]:
+        """`stream` without the cost bookkeeping around it."""
         config = {"configurable": {
             "thread_id": _thread(session_id),
             "source_slugs": [s["slug"] for s in selected_sources],
@@ -145,7 +158,14 @@ class ChatEngine:
             "notebook_id": notebook_id,
             "session_id": session_id,
             "preference_note": preferences.render_note(notebook_id)
-        }}
+            },
+            "metadata": {
+                "job_id": session_id,
+                "format": "chat",
+                "notebook_id": notebook_id,
+                "tags": ["chat"]
+            }
+        }
         try:
             agent = await self._ensure()
             held: list[str] = []  # the current answer's tokens, released only once the guardrail passes
@@ -168,6 +188,7 @@ class ChatEngine:
                 text = str(chunk.text)
                 if text:
                     held.append(text)  # held back, not streamed: the guardrail runs after this model call
+            await asyncio.to_thread(llm_usage.record, "sessions", session_id, cost)  # streamed calls are priced here
             state = await agent.aget_state(config)
             messages = state.values.get("messages", [])
             # The graph has ended, so the guardrail passed the last answer (or ran out of retries): stream it now.
@@ -234,6 +255,13 @@ def touch_session(session_id: str) -> None:
         notebooks.touch(session["notebook_id"])
 
 
+@track_call(name="chat.name_session_llm", tags=["chat", "title"])
+async def _ainvoke_title_model(model, messages: list):
+    """The chat-naming call as its own Opik span. Wrapped rather than given LangChain callbacks
+    because the test double's `ainvoke` takes no `config` argument."""
+    return await model.ainvoke(messages)
+
+
 async def name_session(session_id: str, first_message: str, answer: str = "") -> None:
     """Name a still-untitled chat after its first turn, with one LLM call (at most 8 words).
 
@@ -251,7 +279,7 @@ async def name_session(session_id: str, first_message: str, answer: str = "") ->
         if answer.strip():
             clean_answer = _MARKER.sub("", answer)[:4000]  # no [[ref]] markers in what the title model reads
             turn += f"\n\nAssistant's answer:\n{clean_answer}"
-        reply = await build_title_model().ainvoke([SystemMessage(_TITLE_PROMPT), HumanMessage(turn)])
+        reply = await _ainvoke_title_model(build_title_model(), [SystemMessage(_TITLE_PROMPT), HumanMessage(turn)])
         title = clean_title(str(reply.content))
     except Exception:  # noqa: BLE001 - naming is best-effort and must never break the chat
         log.warning("Could not name chat %s from its first turn", session_id, exc_info=True)

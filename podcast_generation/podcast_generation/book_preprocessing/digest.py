@@ -12,7 +12,14 @@ from langchain_openrouter import ChatOpenRouter
 from pydantic import BaseModel, Field
 
 from podcast_generation.agents.content_specialists.utils import get_book_path
-from podcast_generation.agents.models import DIGEST_MODEL
+from podcast_generation.agents.models import DIGEST_MODEL, langchain_callbacks, track_call
+
+
+@track_call(name="digest.llm_call", tags=["digest"])
+async def _digest_llm_call(model, prompt):
+    """One digest model call as its own Opik span. Wrapped rather than given LangChain callbacks because
+    the test doubles' `ainvoke` takes no `config` argument."""
+    return await model.ainvoke(prompt)
 
 from .combined import members_of
 from .toc import find_body_start
@@ -235,8 +242,13 @@ def find_book(book_title: str) -> str:
 
 
 # Generation -------------------------------------------------------------------
+@track_call(name="digest.generate_book_digest", tags=["digest"], metadata={"model": DIGEST_MODEL})
 async def generate_book_digest(md_path: str | Path, book_title: str, author: str = "", force: bool = False) -> str:
-    """Build data/<slug>/book_digest.md (and the data it is rendered from) for a parsed source. Returns a short status message."""
+    """Build data/<slug>/book_digest.md (and the data it is rendered from) for a parsed source. Returns a short status message.
+
+    Runs outside any agent graph, so it is traced here; the mapper/reducer calls below get OpikTracer
+    callbacks and nest as LLM spans (with usage) under this trace.
+    """
     md_rel = data_store.relpath(md_path)
     sha = hashlib.sha256(data_store.read_bytes(md_rel)).hexdigest()
     slug = get_book_path(book_title)
@@ -258,11 +270,11 @@ async def generate_book_digest(md_path: str | Path, book_title: str, author: str
         for a, b in units
     ]
     print(f"Digesting '{book_title}': {len(units)} sections from line {first_line} to {total}")
-    results = await mapper.abatch(prompts, config={"max_concurrency": MAX_CONCURRENCY}, return_exceptions=True)
+    results = await mapper.abatch(prompts, config={"max_concurrency": MAX_CONCURRENCY, "callbacks": langchain_callbacks()}, return_exceptions=True)
     for i, result in enumerate(results):  # one more try for the units that failed
         if not isinstance(result, UnitDigest):
             try:
-                results[i] = await mapper.ainvoke(prompts[i])
+                results[i] = await _digest_llm_call(mapper, prompts[i])
             except Exception as err:
                 print(f"Section lines {units[i][0]}-{units[i][1]} failed: {err!r}")
 
@@ -286,7 +298,7 @@ async def generate_book_digest(md_path: str | Path, book_title: str, author: str
 
     reducer = ChatOpenRouter(model=DIGEST_MODEL, temperature=0.2, max_tokens=15_000).with_structured_output(BookSynthesis)
     quote_text = "\n".join(f'- "{t}" [L{n}]' for t, n in quotes_all[:20]) or "(none verified)"
-    synthesis = await reducer.ainvoke([
+    synthesis = await _digest_llm_call(reducer, [
         ("system", REDUCE_SYSTEM),
         ("user", f"Source: {book_title}" + (f" by {author}" if author else "") +
                  "\n\nSection summaries:\n\n" + "\n\n".join(summaries) + f"\n\nVerbatim quotes from the source:\n{quote_text}"),

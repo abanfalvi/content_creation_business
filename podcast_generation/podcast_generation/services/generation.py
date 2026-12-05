@@ -9,12 +9,13 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import Command
 
 from podcast_generation import data_store
+from podcast_generation.agents.models import track_call
 from podcast_generation.book_preprocessing import source_meta
 from podcast_generation.book_preprocessing.combined import members_of, prepare_combined_source
 from podcast_generation.book_preprocessing.digest import digest_book_sync
 from podcast_generation.settings import project_path
 
-from . import chat, db, formats, notebooks, sources
+from . import chat, db, formats, notebooks, sources, llm_usage
 
 log = logging.getLogger(__name__)
 
@@ -246,14 +247,17 @@ def submit_decision(job_id: str, approved: bool, feedback: str = "") -> dict:
 
 def advance(job_id: str, decision: dict | None = None) -> None:
     """Run the job to its next human gate or to completion. Blocking: call from a worker thread."""
+    cost = llm_usage.CostCallback()  # everything this call makes the models do: naming, digest, the graphs' calls
     try:
         data_store.sync_down()  # the agents' file tools read the store's local view
-        _advance(get_job(job_id), decision)
+        with llm_usage.charging(cost):
+            _advance(get_job(job_id), decision, cost)
     except Exception as exc:  # noqa: BLE001 - recorded on the job for the UI
         log.exception("Job %s failed", job_id)
         _set(job_id, status="failed", gate=None, error=str(exc) or type(exc).__name__)
     finally:
         data_store.sync_up()  # push back whatever the agents wrote through their backends
+        llm_usage.record("jobs", job_id, cost)  # a failed or interrupted run has cost money too
 
 
 def _ensure_digest(job: dict) -> None:
@@ -270,6 +274,13 @@ def _ensure_digest(job: dict) -> None:
         log.info(digest_book_sync(title))
     finally:
         _digesting.discard(job["id"])
+
+
+@track_call(name="generation.name_episode_llm", tags=["generation", "title"])
+def _invoke_title_model(model, messages: list):
+    """The episode-naming call as its own Opik span. Wrapped rather than given LangChain callbacks
+    because the test double's `invoke` takes no `config` argument."""
+    return model.invoke(messages)
 
 
 def _name_episode(job: dict) -> dict:
@@ -300,7 +311,7 @@ def _name_episode(job: dict) -> dict:
         lines.append(f"The user's custom instructions: {instructions}")
     title = ""
     try:
-        reply = chat.build_title_model().invoke([SystemMessage(_EPISODE_TITLE_PROMPT), HumanMessage("\n".join(lines))])
+        reply = _invoke_title_model(chat.build_title_model(), [SystemMessage(_EPISODE_TITLE_PROMPT), HumanMessage("\n".join(lines))])
         title = chat.clean_title(str(reply.content), _TITLE_WORDS).rstrip(".,;:!")
     except Exception:  # noqa: BLE001 - naming is best-effort and must never fail the run
         log.warning("Could not name the episode of job %s", job["id"], exc_info=True)
@@ -311,13 +322,19 @@ def _name_episode(job: dict) -> dict:
     return get_job(job["id"])
 
 
-def _advance(job: dict, decision: dict | None) -> None:
+def _advance(job: dict, decision: dict | None, cost: llm_usage.CostCallback) -> None:
     if job["stage"] == "content" and decision is None:  # not when resuming from a gate: the digest exists by then
         job = _name_episode(job) 
         _ensure_digest(job)
     while True:
         graph, config, first_input = _stage(job)
-        outcome = graph.invoke(Command(resume=decision) if decision is not None else first_input, config=config)
+        try:
+            outcome = graph.invoke(
+                Command(resume=decision) if decision is not None else first_input, 
+                config={**config, "metadata": {"job_id": job["id"], "stage": job["stage"], "format": "podcast", "notebook_id": job["notebook_id"], "tags": ["podcast"]}}
+            )
+        finally:  # the cost shows in the list after each stage, not only when the whole run ends
+            llm_usage.record("jobs", job["id"], cost)
         decision = None
 
         interrupts = outcome.get("__interrupt__")

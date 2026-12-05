@@ -20,7 +20,7 @@ from langchain_core.messages import AIMessage
 
 from podcast_generation.book_preprocessing.digest import digest_book_sync
 
-from . import chat, db, formats, generation, notebooks, sources
+from . import chat, db, formats, generation, notebooks, sources, llm_usage
 
 log = logging.getLogger(__name__)
 
@@ -190,38 +190,48 @@ async def run_report(report_id: str, fmt: formats.Format, instructions: str = ""
         log.warning("Report %s no longer exists; nothing to write.", report_id)
         return
     started = time.monotonic()
+    cost = llm_usage.CostCallback()
     try:
-        slugs = report["source_slugs"]
-        rows = [row for row in (sources.get_source(slug) for slug in slugs) if row is not None]
-        if len(rows) != len(slugs):
-            raise ReportError("A source was removed while the report was being made.", 409)
-        await _ensure_digests(rows)
-
-        # Built lazily, so importing this module (the API does at startup) does not load the agent and its models.
-        from podcast_generation.agents.report_specialists.report_writer.agent import (
-            build_report_writer_agent, build_report_writer_model,
-        )
-        from podcast_generation.agents.report_specialists.report_writer.tools import ReportAgentContext
-
-        agent = build_report_writer_agent(build_report_writer_model())
-        config = {"configurable": {
-            "thread_id": report_id,
-            "source_slugs": slugs,  # what the search tools read
-            "unindexed_slugs": [r["slug"] for r in rows if not r["indexed"]],  # short transcripts, read whole
-            "source_selection": _source_note(rows),
-            "user_description": compose_brief(fmt, instructions, description) or "",  # the Report brief
-        }}
-        state = await agent.ainvoke(
-            {"messages": [("user", "Write the report.")]}, config=config, context=ReportAgentContext(book_titles=slugs)
-        )
-        text = _clean_report(_final_text(state.get("messages", [])))
-        if not text:
-            raise ReportError("The model returned no report.", 502)
-        _set(report_id, status="done", title=_extract_title(text, report["title"]), content=text, error="")
+        with llm_usage.charging(cost):  # the digests, the writer and everything it calls
+            await _write_report(report, fmt, instructions, description)
         log.info("Report %s written in %.0f s", report_id, time.monotonic() - started)
     except Exception as exc:  # noqa: BLE001 - recorded on the report for the UI
         log.exception("Report %s failed after %.0f s", report_id, time.monotonic() - started)
         _set(report_id, status="failed", error=str(exc) or type(exc).__name__)
+    finally:  # a failed report has cost money too
+        await asyncio.to_thread(llm_usage.record, "reports", report_id, cost)
+
+
+async def _write_report(report: dict, fmt: formats.Format, instructions: str, description: str) -> None:
+    """The body of `run_report`: the digests, then the writer, then the stored result. Raises on any failure."""
+    report_id = report["id"]
+    slugs = report["source_slugs"]
+    rows = [row for row in (sources.get_source(slug) for slug in slugs) if row is not None]
+    if len(rows) != len(slugs):
+        raise ReportError("A source was removed while the report was being made.", 409)
+    await _ensure_digests(rows)
+
+    # Built lazily, so importing this module (the API does at startup) does not load the agent and its models.
+    from podcast_generation.agents.report_specialists.report_writer.agent import (
+        build_report_writer_agent, build_report_writer_model,
+    )
+    from podcast_generation.agents.report_specialists.report_writer.tools import ReportAgentContext
+
+    agent = build_report_writer_agent(build_report_writer_model())
+    config = {"configurable": {
+        "thread_id": report_id,
+        "source_slugs": slugs,  # what the search tools read
+        "unindexed_slugs": [r["slug"] for r in rows if not r["indexed"]],  # short transcripts, read whole
+        "source_selection": _source_note(rows),
+        "user_description": compose_brief(fmt, instructions, description) or "",  # the Report brief
+    }}
+    state = await agent.ainvoke(
+        {"messages": [("user", "Write the report.")]}, config={**config, "metadata": {"job_id": report["id"], "format": fmt.label, "notebook_id": report["notebook_id"], "tags": ["report"]}}, context=ReportAgentContext(book_titles=slugs)
+    )
+    text = _clean_report(_final_text(state.get("messages", [])))
+    if not text:
+        raise ReportError("The model returned no report.", 502)
+    _set(report_id, status="done", title=_extract_title(text, report["title"]), content=text, error="")
 
 
 async def _ensure_digests(rows: list[dict]) -> None:

@@ -10,13 +10,12 @@ from typing import Any, List
 from .tools import ExpertProfileTools
 from ..shared_tools import SharedContentTools
 from .state import ExpertBuilderState
-from ...models import EXPERT_BUILDER_MODEL, track
+from ...models import EXPERT_BUILDER_MODEL, track, versioned_prompt, prompt_link
 from ..utils import checkpointer
 
 
 
-with open(Path(__file__).parent / "prompt.md", "r", encoding="utf-8") as f:
-    SYSTEM_PROMPT = f.read()
+SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("expert_builder/system", Path(__file__).parent / "prompt.md")
 
 expert_builder_model = ChatOpenRouter(
     model=EXPERT_BUILDER_MODEL,
@@ -37,6 +36,7 @@ all_tools = [
 ]
 
 middlewares: List[AgentMiddleware[Any, Any, Any]] = [
+    prompt_link(SYSTEM_PROMPT_VERSION),
     FilesystemFileSearchMiddleware(
                 root_path=str(data_store.local_root()),
         use_ripgrep=True,

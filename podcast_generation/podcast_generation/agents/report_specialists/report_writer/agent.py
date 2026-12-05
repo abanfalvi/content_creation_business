@@ -5,11 +5,11 @@ from langchain.agents.middleware import dynamic_prompt, ModelFallbackMiddleware
 from langchain_openrouter import ChatOpenRouter
 from langgraph.config import get_config
 
-from ...models import REPORT_WRITER_MODEL, track, FALLBACK_MODEL
+from ...models import REPORT_WRITER_MODEL, track, FALLBACK_MODEL, versioned_prompt, prompt_link
 from ...qa_chat.tools import QAChatAgentTools
 from .tools import ReportAgentContext, ReportWriterTools
 
-SYSTEM_PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
+SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("report_writer/system", Path(__file__).parent / "prompt.md")
 
 all_tools = [
     QAChatAgentTools.keyword_search_sources,
@@ -40,6 +40,7 @@ def build_report_writer_agent(model):
         tools=all_tools,
         system_prompt=SYSTEM_PROMPT,
         middleware=[
+            prompt_link(SYSTEM_PROMPT_VERSION),
             _prompt_with_context,
             ModelFallbackMiddleware(
                 first_model=build_report_writer_model(FALLBACK_MODEL)

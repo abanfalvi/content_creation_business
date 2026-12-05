@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     notebook_id TEXT,
     title       TEXT NOT NULL,
     created_at  REAL NOT NULL,
-    updated_at  REAL NOT NULL
+    updated_at  REAL NOT NULL,
+    llm_cost    REAL NOT NULL DEFAULT 0   -- USD the model calls of this chat have cost
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id          TEXT PRIMARY KEY,
@@ -49,7 +50,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     result      TEXT,                     -- JSON
     error       TEXT NOT NULL DEFAULT '',
     created_at  REAL NOT NULL,
-    updated_at  REAL NOT NULL
+    updated_at  REAL NOT NULL,
+    llm_cost    REAL NOT NULL DEFAULT 0   -- USD the model calls of this episode run have cost
 );
 CREATE TABLE IF NOT EXISTS episodes (
     id              TEXT PRIMARY KEY,
@@ -70,7 +72,8 @@ CREATE TABLE IF NOT EXISTS reports (
     status          TEXT NOT NULL,
     content         TEXT NOT NULL,
     error           TEXT NOT NULL DEFAULT '',
-    created_at      REAL NOT NULL
+    created_at      REAL NOT NULL,
+    llm_cost        REAL NOT NULL DEFAULT 0   -- USD the model calls of this report have cost
 );
 """
 
@@ -107,6 +110,9 @@ _SOURCE_COLUMNS = {
     "indexed": "INTEGER NOT NULL DEFAULT 1",
 }
 
+# Tables that keep what their model calls cost (see services/llm_usage.py).
+COST_TABLES = ("sessions", "jobs", "reports")
+
 _JSON_COLUMNS = {"gate", "result", "source_slugs"}
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
@@ -142,6 +148,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for name, definition in _SOURCE_COLUMNS.items():
         if name not in columns:
             conn.execute(f"ALTER TABLE sources ADD COLUMN {name} {definition}")
+
+    for table in COST_TABLES:  # rows from before costs were tracked start at 0
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "llm_cost" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN llm_cost REAL NOT NULL DEFAULT 0")
 
     orphans = sum(
         conn.execute(f"SELECT COUNT(*) FROM {table} WHERE notebook_id IS NULL").fetchone()[0] for table in _NOTEBOOK_TABLES

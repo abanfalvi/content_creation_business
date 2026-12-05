@@ -9,6 +9,7 @@ HOME = tempfile.mkdtemp(prefix="podcast_test_")
 os.environ["PODCAST_HOME"] = HOME
 for key in ("POSTGRES_URI", "OPIK_API_KEY", "OPIK_WORKSPACE"):
     os.environ.pop(key, None)
+os.environ["OPIK_TRACK_DISABLE"] = "true"
 for key in ("OPENROUTER_API_KEY", "MINERU_API_KEY"):
     os.environ[key] = "test"
 os.environ["CHAT_CONTEXT_WINDOW"] = "100000"  # no model-list lookup over the network

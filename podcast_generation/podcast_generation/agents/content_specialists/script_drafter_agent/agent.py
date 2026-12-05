@@ -15,15 +15,14 @@ from langchain.messages import HumanMessage
 from .tools import ScriptDrafterTools
 from ..shared_tools import SharedContentTools
 from .state import ScriptDrafterState
-from ...models import SCRIPT_DRAFTER_MODEL, COMPRESSOR_MODEL, track
+from ...models import SCRIPT_DRAFTER_MODEL, COMPRESSOR_MODEL, track, versioned_prompt, prompt_link
 from ..utils import checkpointer
 from .revision_loop import revision_graph
 
 
 MAX_VERIFY_ATTEMPTS = 2
 
-with open(Path(__file__).parent / "prompt.md", "r", encoding="utf-8") as f:
-    SYSTEM_PROMPT = f.read()
+SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("script_drafter/system", Path(__file__).parent / "prompt.md")
 
 script_drafter_model = ChatOpenRouter(
     model=SCRIPT_DRAFTER_MODEL,
@@ -67,6 +66,7 @@ def analyse_final_script(state: ScriptDrafterState, runtime):
         return None
 
 middleware: list[AgentMiddleware[Any, Any, Any]] = [
+    prompt_link(SYSTEM_PROMPT_VERSION),
     ModelFallbackMiddleware(
         ChatOpenRouter(model="upstage/solar-pro4", temperature=0.3),
         ChatOpenRouter(model="deepseek/deepseek-v4-flash", temperature=0.3)

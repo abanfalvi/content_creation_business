@@ -14,12 +14,11 @@ class ReportAgentContext:
 def _digest_of(slug: str) -> str:
     """What the writer reads for one source: its digest, or the whole text of a short transcript (it has no digest)."""
     if not is_indexed(slug):
-        # A short transcript has no digest: it is small enough to read whole, line numbers included.
-        lines = read_book(slug).splitlines(keepends=True)
+        # A short transcript has no digest: it is small enough to read whole.
         return (
-            "This source is short (the transcript of a video), so there is no digest: below is the whole text, "
-            "with line numbers. The speaker is the author. Verify exact names, numbers and quotes against it "
-            "before you write them into the report; a transcript can mishear them. Use your read_full_source tool to read the transcript.\n\n"
+            "This source is short (the transcript of a video), so there is no digest: Use your read_full_source tool to read the transcript. "
+            "The speaker is the author. Verify exact names, numbers and quotes against it "
+            "before you write them into the report; a transcript can mishear them. \n\n"
         )
     try:
         return data_store.read_text(f"{slug}/book_digest.md")

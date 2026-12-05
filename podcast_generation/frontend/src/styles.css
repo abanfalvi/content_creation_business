@@ -40,6 +40,8 @@ audio { width: 100%; height: 36px; }
 .topbar { display: flex; align-items: center; gap: 12px; padding: 10px 20px; flex: none; }
 .topbar h1 { font-size: 22px; font-weight: 600; letter-spacing: 0.2px; }
 .logo { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; }
+.topbar .cost-btn { margin-left: auto; padding: 7px 14px; }
+.offline + .cost-btn { margin-left: 0; }
 .offline { margin-left: auto; color: var(--bad); font-size: 13px; background: #3b1f1d; padding: 4px 12px; border-radius: 999px; }
 
 .workspace {
@@ -361,6 +363,13 @@ a.icon-btn, a.btn { text-decoration: none; }
   .workspace { transition: none; }
   .spin { animation-duration: 3s; }
 }
+
+/* ---- what the model calls cost ------------------------------------------------ */
+.cost-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 15px; }
+.cost-total strong { font-size: 22px; font-weight: 600; }
+.cost-section h3 { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.cost-amount { white-space: nowrap; font-weight: 500; font-variant-numeric: tabular-nums; }
+.cost-note { font-size: 12px; }
 
 /* ---- saved answer preferences ------------------------------------------------ */
 .pref-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

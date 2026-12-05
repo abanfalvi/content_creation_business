@@ -1,7 +1,9 @@
-from podcast_generation import data_store
+import logging
 import shutil
 from pathlib import Path
 from typing import Annotated, Literal, Optional
+
+from podcast_generation import data_store
 
 from langchain_openrouter import ChatOpenRouter
 from langchain.agents import create_agent
@@ -11,18 +13,20 @@ from langchain.agents.middleware import FilesystemFileSearchMiddleware
 from typing_extensions import TypedDict, NotRequired
 from pydantic import BaseModel, Field
 
-from ...models import EVALUATOR_MODEL
+from ...models import EVALUATOR_MODEL, set_span_details, versioned_prompt, link_prompts
 from ..shared_tools import SharedContentTools
 from ..utils import get_book_path
 from podcast_generation.services.formats import read_brief
 
 
+log = logging.getLogger(__name__)
+
 evaluator_model = ChatOpenRouter(model=EVALUATOR_MODEL, temperature=.3, max_tokens=8192)
 
 PROMPT_DIR = Path(__file__).parent / "evaluator_prompts"
-FIDELITY_PROMPT = (PROMPT_DIR / "fidelity.md").read_text(encoding="utf-8")
-STRUCTURE_PROMPT = (PROMPT_DIR / "structure.md").read_text(encoding="utf-8")
-DEPTH_PROMPT = (PROMPT_DIR / "depth.md").read_text(encoding="utf-8")
+FIDELITY_PROMPT, FIDELITY_PROMPT_VERSION = versioned_prompt("script_evaluator/fidelity", PROMPT_DIR / "fidelity.md")
+STRUCTURE_PROMPT, STRUCTURE_PROMPT_VERSION = versioned_prompt("script_evaluator/structure", PROMPT_DIR / "structure.md")
+DEPTH_PROMPT, DEPTH_PROMPT_VERSION = versioned_prompt("script_evaluator/depth", PROMPT_DIR / "depth.md")
 
 MAX_ATTEMPTS = 3
 
@@ -116,10 +120,11 @@ def _compose_message(book_title: str, ctx: dict, sections: tuple[str, ...]) -> s
 
 
 # Shared runner ------------------------------------------------------------
-def _evaluate(state: RevisionLoopState, *, prefix: str, schema, system_prompt: str,
+def _evaluate(state: RevisionLoopState, *, prefix: str, schema, system_prompt: str, prompt_version,
               sections: tuple[str, ...], use_retrieval: bool) -> dict:
     def failed(reason: str) -> dict:
-        print(f"[{prefix}_evaluator] {reason}")
+        log.warning("[%s_evaluator] %s", prefix, reason)
+        set_span_details(metadata={"fail_open": f"{prefix}_evaluator did not run: {reason}"})
         return {f"{prefix}_score": None, f"{prefix}_proof": f"Evaluator did not run: {reason}", f"{prefix}_findings": []}
 
     # The source is a required input of every evaluator: raise instead of scoring without it.
@@ -137,6 +142,7 @@ def _evaluate(state: RevisionLoopState, *, prefix: str, schema, system_prompt: s
     if shutil.which("rg") is None:
         raise RuntimeError(f"[{prefix}_evaluator] ripgrep (rg) is not on PATH; grep_search cannot read the sources without it")
 
+    link_prompts(prompt_version)
     agent = create_agent(
         model=evaluator_model,
         tools=[SharedContentTools.retrieve_info] if use_retrieval else [],
@@ -162,22 +168,23 @@ def _evaluate(state: RevisionLoopState, *, prefix: str, schema, system_prompt: s
             last_error = f"no structured response (got {type(structured).__name__})"
         except Exception as err:
             last_error = repr(err)
+            log.warning("[%s_evaluator] attempt failed: %s", prefix, err)
     return failed(f"gave up after {MAX_ATTEMPTS} attempts: {last_error}")
 
 
 # Graph nodes --------------------------------------------------------------
 def fidelity_evaluator_node(state: RevisionLoopState):
-    return _evaluate(state, prefix="fidelity", schema=FidelitySchema, system_prompt=FIDELITY_PROMPT,
+    return _evaluate(state, prefix="fidelity", schema=FidelitySchema, system_prompt=FIDELITY_PROMPT, prompt_version=FIDELITY_PROMPT_VERSION,
                            sections=("plan", "expert"), use_retrieval=True)
 
 
 def structure_evaluator_node(state: RevisionLoopState):
-    return _evaluate(state, prefix="structure", schema=StructureSchema, system_prompt=STRUCTURE_PROMPT,
+    return _evaluate(state, prefix="structure", schema=StructureSchema, system_prompt=STRUCTURE_PROMPT, prompt_version=STRUCTURE_PROMPT_VERSION,
                            sections=("host", "expert", "plan"), use_retrieval=False)
 
 
 def depth_evaluator_node(state: RevisionLoopState):
-    return _evaluate(state, prefix="depth", schema=DepthSchema, system_prompt=DEPTH_PROMPT,
+    return _evaluate(state, prefix="depth", schema=DepthSchema, system_prompt=DEPTH_PROMPT, prompt_version=DEPTH_PROMPT_VERSION,
                            sections=("plan", "expert"), use_retrieval=True)
 
 
@@ -231,7 +238,8 @@ def feedback_integrator_node(state: RevisionLoopState):
             else:
                 return {"integrator_decision": "needs_revision", "revision_instructions": result.script_drafter_instruction}
     except Exception as e:
-        print(f"[Integrator model failed] Evaluators' feedback could not be pulled together\n{e}")
+        log.warning("Integrator model failed, approving the script anyway: %s", e)
+        set_span_details(metadata={"fail_open": f"integrator failed, approved anyway: {e}"})
         return {"integrator_decision": "approved"}
 
 

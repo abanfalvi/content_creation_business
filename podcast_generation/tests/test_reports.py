@@ -438,13 +438,14 @@ def test_the_digest_tool_returns_each_sources_digest_under_its_title():
     assert out.index("Book A") < out.index("Book B")
 
 
-def test_a_short_transcript_is_returned_whole_with_line_numbers_and_no_digest_lookup():
+def test_a_short_transcript_sends_the_writer_to_read_full_source_and_has_no_digest_lookup():
     make_source_files("rep_digest_short", "A Talk", indexed=False, text="first line\nsecond line\n")
 
     out = read_digests("rep_digest_short")
 
     assert "=== SOURCE: A Talk ===" in out and "no digest" in out
-    assert "1\tfirst line" in out and "2\tsecond line" in out
+    assert "read_full_source" in out  # the text itself is read with that tool, not returned here
+    assert "first line" not in out and "second line" not in out
     assert "persona" not in out and "No digest could be read" not in out
 
 
@@ -457,4 +458,5 @@ def test_a_source_without_a_digest_does_not_hide_the_others():
 
     assert "No digest could be read" in out and "semantic_search_sources" in out
     assert "retrieve_info" not in out and "read_book_content" not in out  # the other agents' tools
-    assert "GOOD DIGEST" in out and "1\tspoken words" in out
+    assert "GOOD DIGEST" in out
+    assert "=== SOURCE: Talk ===" in out and "read_full_source" in out and "spoken words" not in out

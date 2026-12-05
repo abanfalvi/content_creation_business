@@ -4,8 +4,11 @@ The collections are named after the index version (index_version.py), so a new e
 starts empty instead of mixing its vectors with the old ones; collections of an older version stay on disk, unused.
 """
 from podcast_generation.settings import CHROMA_DIR
+import logging
 import time
 from typing import List
+
+log = logging.getLogger(__name__)
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
@@ -46,7 +49,7 @@ def populate_vector_db(
             # if idx + batch_size < len(chunks):
             #     time.sleep(pause_seconds)
         except Exception as error:
-            print(f"Error occured: {error}, at {chunks[idx: idx + batch_size]}")
+            log.warning("Vector store batch at %d (%d chunks) failed and was skipped: %s", idx, len(batch), error)
             continue
 
 

@@ -8,7 +8,17 @@ from openrouter.errors import TooManyRequestsResponseError
 from .index_version import INDEX_VERSION
 from .store import summaries_vector_store, populate_vector_db
 from podcast_generation.agents.content_specialists.utils import get_book_path
-import json, time
+from podcast_generation.agents.models import langchain_callbacks, set_span_details, track_call
+import json, logging, time
+
+log = logging.getLogger(__name__)
+
+
+@track_call(name="ingest.summary_call", tags=["ingest"])
+async def _summary_llm_call(model, prompt):
+    """One summary call as its own Opik span. Wrapped rather than given LangChain callbacks because
+    model test doubles may not accept a `config` argument."""
+    return await model.ainvoke(prompt)
 
 MAX_CONCURRENCY = 8
 
@@ -81,14 +91,19 @@ def _granular_prompt(book_title: str, author: str, chunks: List[Document], idx: 
     )
 
 
+@track_call(name="ingest.context_summaries", tags=["ingest"], ignore_arguments=["chunks"])
 async def create_chunk_surrounding_summaries(chunks: List[Document], granular: bool = False) -> List[Document]:
     """Write a context summary for every chunk.
 
     `granular` summarises the two passages on either side of each chunk (one prompt per chunk); otherwise the
     whole chapter a chunk belongs to is summarised once and shared by every chunk in it (one prompt per chapter).
+
+    Runs outside any agent graph, so it is traced here; the summary calls below get OpikTracer callbacks
+    and nest as LLM spans (with usage) under this trace. The chunks themselves are too big to log.
     """
     book_title = chunks[0].metadata.get("Title", "")
     author = chunks[0].metadata.get("Author", "")
+    set_span_details(input={"n_chunks": len(chunks), "granular": granular, "book_title": book_title})
 
     model = ChatOpenRouter(model="z-ai/glm-5.3-flash", temperature=0.3, max_tokens=8192, max_retries=2)
 
@@ -108,14 +123,14 @@ async def create_chunk_surrounding_summaries(chunks: List[Document], granular: b
                 "\n\n".join(chunk.page_content for _, chunk in members),
             ))])
 
-    results = await model.abatch(prompts, config={"max_concurrency": MAX_CONCURRENCY}, return_exceptions=True)
+    results = await model.abatch(prompts, config={"max_concurrency": MAX_CONCURRENCY, "callbacks": langchain_callbacks()}, return_exceptions=True)
 
     summary_docs: list[Document] = []
     for prompt_idx, (key, summary) in enumerate(zip(groups, results)):
         if isinstance(summary, BaseException):
             for attempt in range(3):
                 try:
-                    summary = await model.ainvoke(prompts[prompt_idx])
+                    summary = await _summary_llm_call(model, prompts[prompt_idx])
                 except TooManyRequestsResponseError as err:
                     if attempt == 2:
                         summary = None
@@ -123,10 +138,10 @@ async def create_chunk_surrounding_summaries(chunks: List[Document], granular: b
                     else:
                         retry_after = err.raw_response.headers.get("Retry-After")
                         delay = float(retry_after) if retry_after else 2 ** (attempt + 1)
-                        print(f"Rate limited, retrying in {delay:.0f}s (attempt {attempt + 1}/{3})")
+                        log.warning("Context summary rate limited; retrying in %.0fs (attempt %d/3)", delay, attempt + 1)
                         time.sleep(delay)
             if summary is None:
-                print(f"[Error occured during context generation] - {key!r} skipped.")
+                log.warning("Context summary for %r failed after retries; its chunks get no summary", key)
                 continue
         response = summary.content if isinstance(summary.content, str) else json.dumps(summary.content)
         for chunk_idx, chunk in groups[key]:
