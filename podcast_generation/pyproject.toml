@@ -45,6 +45,7 @@ dependencies = [
     "uvicorn==0.54.0",
     "e2b>=2.64.0",
     "datalab-python-sdk>=0.10.0",
+    "regex==2026.11.9",  # grep_sources: a pattern a model wrote can be given up on after a timeout (`re` cannot)
     "truststore==0.10.5",  # HTTPS through the OS certificate store; injected once in podcast_generation/__init__.py
     "yt-dlp[default]>=2026.11.23",  # YouTube sources: downloads the audio that is transcribed
 ]

@@ -1,14 +1,3 @@
-"""Infographics: one image made from the sources a user has selected.
-
-An infographic is made in the background by the infographic workflow (a brief writer that fixes the facts, a prompt
-writer that designs the picture from them, an image generator and a strict critic that sends the image back for another pass until it clears the rubric). Like a report it has no approval step,
-so it does not use the `jobs` table: a row goes from `running` to `done` or `failed`, and the UI polls the list while
-`stage` says what the run is doing.
-
-The finished image is copied into the data store at `infographics/<id>.png`, so it is kept with the rest of the data
-(and in the bucket when the store is remote). It starts out titled with its sources' names; the prompt writer then names it. The brief and the prompt the image was
-drawn from are kept on the row, so a later redraw or edit can start from them. The attempts the workflow drew in the tmp folder are removed.
-"""
 import logging
 import time
 from pathlib import Path

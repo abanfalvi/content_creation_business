@@ -14,6 +14,7 @@ SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("qa_chat/system", Path(_
 all_tools = [
     QAChatAgentTools.keyword_search_sources,
     QAChatAgentTools.semantic_search_sources,
+    QAChatAgentTools.grep_sources,
     QAChatAgentTools.read_full_source,
     QAChatAgentTools.update_user_preference,
     QAChatAgentTools.forget_user_preference

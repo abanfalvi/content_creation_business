@@ -48,7 +48,7 @@ export interface Session {
 /** A passage the assistant retrieved. The answer cites it inline as `[[ref]]`. */
 export interface Citation {
   ref: string
-  kind: 'chunk' | 'summary'
+  kind: 'chunk' | 'summary' | 'lines'
   title: string
   chapter: string
   text: string

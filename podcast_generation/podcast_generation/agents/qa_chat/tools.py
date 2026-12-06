@@ -6,6 +6,7 @@ from langchain_classic.retrievers import MergerRetriever
 from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, ToolMessage
 
+from .grep import PASSAGES_PER_PAGE, GrepError, Passage, compile_pattern, grep
 from .guardrail import is_feedback
 from ...book_preprocessing.source_meta import read_book, read_meta
 from ...book_preprocessing.store import summaries_vector_store, vector_store
@@ -194,6 +195,47 @@ def _passages(slug: str) -> list[dict]:
     ]
 
 
+def _grep_hit(slug: str, title: str, passage: Passage) -> dict[str, Any]:
+    """A grep passage as a citable hit. Its position in the text stands in for a chunk index, so it is cited and
+    remembered as having been seen like any other passage."""
+    position = f"L{passage.start}-{passage.end}"
+    return {
+        "ref": _ref(slug, position, "lines"), "chunk_idx": position, "slug": slug, "title": title,
+        "chapter": f"lines {passage.start}-{passage.end}", "kind": "lines", "context": "", "text": passage.text,
+    }
+
+
+def _grep(slugs: list[str], matcher: Any, context_lines: int, page: int, seen: set[Key]) -> tuple[str, list[dict]]:
+    """grep the selected sources' text and show one page of the passages around the matches."""
+    hits: list[dict] = []
+    matched = 0
+    unreadable: list[str] = []
+    for slug in slugs:
+        try:
+            text = read_book(slug)
+        except OSError:
+            unreadable.append(slug_for_model(slug))
+            continue
+        title = read_meta(slug).get("title") or slug
+        passages = grep(text, matcher, context_lines)
+        matched += sum(len(p.matched) for p in passages)
+        hits += [_grep_hit(slug, title, p) for p in passages]
+    note = f"\n\nThe text of {', '.join(unreadable)} could not be read." if unreadable else ""
+    if not hits:
+        return f"No line of the {len(slugs) - len(unreadable)} selected sources matches. grep compares the exact text: try another spelling, or search by meaning.{note}", []
+
+    pages = -(-len(hits) // PASSAGES_PER_PAGE)
+    page = max(1, min(page, pages))
+    shown = hits[(page - 1) * PASSAGES_PER_PAGE:page * PASSAGES_PER_PAGE]
+    new = [h for h in shown if _key(h) not in seen]
+    old = [h for h in shown if _key(h) in seen]
+    text, artifact = _render(new, old)
+    header = f"{matched} matching lines in {len(hits)} passages; page {page} of {pages}."
+    if page < pages:
+        header += f" Call grep_sources again with page={page + 1} for more."
+    return f"{header}\n\n{text}{note}", artifact
+
+
 def _search(search: Any, slugs: list[str], unindexed: list[str]) -> tuple[str, list[dict]]:
     """Run a search over the indexed sources only, and tell the model about the ones it has to read whole instead."""
     note = _unindexed_note(unindexed)
@@ -225,6 +267,21 @@ class QAChatAgentTools:
         if not any(k.strip() for k in keywords):
             return "Provide at least one keyword.", []
         return _search(lambda indexed: _keyword_search(indexed, query, keywords, _seen(runtime)), slugs, _unindexed_slugs(runtime))
+
+    @tool(response_format="content_and_artifact")
+    @staticmethod
+    def grep_sources(
+        pattern: str, runtime: ToolRuntime, is_regex: bool = False, ignore_case: bool = True, context_lines: int = 2, page: int = 1,
+    ) -> tuple[str, list[dict]]:
+        """Find every line of the user's selected sources that contains a text, like grep. Returns the matching passages with a few lines around each, in the order they appear in each source, 8 to a page. Use it to find all the places a name, figure or exact phrase occurs, or to check that something is not in a source. It matches the exact text, not the meaning. Set is_regex to use a regular expression."""
+        slugs = _selected_slugs(runtime)
+        if not slugs:
+            return NO_SOURCES, []
+        try:
+            matcher = compile_pattern(pattern, is_regex=is_regex, ignore_case=ignore_case)
+            return _grep(slugs, matcher, context_lines, page, _seen(runtime))
+        except GrepError as err:
+            return str(err), []
 
     @tool(response_format="content_and_artifact")
     @staticmethod
