@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from podcast_generation import data_store
-from podcast_generation.services import chat, formats, generation, llm_usage, notebooks, preferences, sources, reports
+from podcast_generation.services import chat, formats, generation, llm_usage, notebooks, preferences, sources, reports, infographic_creation
 
 router = APIRouter(prefix="/api")
 
@@ -233,6 +233,7 @@ class GenerateRequest(BaseModel):
     format: str | None = None  # an id from GET /formats; the default format when left out
     instructions: str | None = None  # custom instructions that steer the episode within its format
     format_description: str | None = None  # the user's own description of the episode (required for "custom")
+    aspect_ratio: str | None = None # aspect ratio selected by the user
 
 class DecisionRequest(BaseModel):
     approved: bool
@@ -373,3 +374,50 @@ def get_report(report_id: str):
 @router.delete("/reports/{report_id}", status_code=204)
 def delete_report(report_id: str):
     reports.delete_report(report_id)
+
+# --- infographics ----------------------------------------------------------------
+
+def _infographic(row: dict) -> dict:
+    """An infographic as the list shows it. `image_url` is set once the image exists."""
+    done = row["status"] == "done"
+    return {
+        "id": row["id"], "title": row["title"], "status": row["status"], "stage": row["stage"], "error": row["error"],
+        "aspect_ratio": row["aspect_ratio"], "source_slugs": row["source_slugs"], "created_at": row["created_at"],
+        "image_url": f"/api/infographics/{row['id']}/image" if done else None,
+        "review": row["review"], "brief": row["brief"], "drawing_prompt": row["drawing_prompt"],
+    }
+
+
+@router.get("/notebooks/{notebook_id}/infographics")
+def list_infographics(notebook_id: str):
+    notebooks.require_notebook(notebook_id)
+    return [_infographic(r) for r in infographic_creation.list_infographics(notebook_id)]
+
+
+@router.post("/notebooks/{notebook_id}/infographics", status_code=202)
+async def create_infographic(notebook_id: str, body: GenerateRequest):
+    """Start an infographic from the selected sources. It is drawn in the background (minutes: the critic sends it back
+    for another pass until it is good): poll the list for its status and stage. `instructions` only steers the design."""
+    slugs = body.source_slugs or ([body.source_slug] if body.source_slug else [])
+    row = infographic_creation.start_infographic_generation(notebook_id, slugs, body.aspect_ratio, body.instructions)
+    spawn(in_thread(infographic_creation.generate_infographic, row["id"]))
+    return _infographic(row)
+
+
+@router.get("/infographics/{infographic_id}")
+def get_infographic(infographic_id: str):
+    return _infographic(infographic_creation.require_infographic(infographic_id))
+
+
+@router.get("/infographics/{infographic_id}/image")
+def infographic_image(infographic_id: str):
+    infographic = infographic_creation.require_infographic(infographic_id)
+    path = _stored_file(infographic["img_path"]) if infographic["img_path"] else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, "No image for this infographic.")
+    return FileResponse(path, media_type="image/png")
+
+
+@router.delete("/infographics/{infographic_id}", status_code=204)
+def delete_infographic(infographic_id: str):
+    infographic_creation.delete_infographic(infographic_id)

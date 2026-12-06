@@ -1,4 +1,4 @@
-import { BookOpen, FileText, Loader2, MessageSquare, Mic, Pencil, Plus, Trash2 } from 'lucide-react'
+import { BookOpen, FileText, ImageIcon, Loader2, MessageSquare, Mic, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { api, type Notebook } from '../api'
 import ConfirmModal from '../components/ConfirmModal'
@@ -97,6 +97,7 @@ export default function HomePage() {
                     <span><MessageSquare size={15} /> {count(n.chat_count, 'chat')}</span>
                     <span><Mic size={15} /> {count(n.episode_count, 'episode')}</span>
                     <span><FileText size={15} /> {count(n.report_count, 'report')}</span>
+                    <span><ImageIcon size={15} /> {count(n.infographic_count, 'infographic')}</span>
                   </div>
                   <span className="muted small">Last used {formatTime(n.updated_at)}</span>
                 </li>
@@ -116,7 +117,7 @@ export default function HomePage() {
         >
           <p>
             <strong>{deleting.title}</strong> and everything in it will be permanently removed:{' '}
-            {count(deleting.source_count, 'source')}, {count(deleting.chat_count, 'chat')}, {count(deleting.episode_count, 'episode')} and {count(deleting.report_count, 'report')}.
+            {count(deleting.source_count, 'source')}, {count(deleting.chat_count, 'chat')}, {count(deleting.episode_count, 'episode')}, {count(deleting.report_count, 'report')} and {count(deleting.infographic_count, 'infographic')}.
           </p>
           <p className="muted">This cannot be undone.</p>
         </ConfirmModal>

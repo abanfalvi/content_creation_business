@@ -136,3 +136,12 @@ SKILL_CONVERTER_MODEL = "tencent/hy4-flash"
 
 # Decision model used
 DECISION_JUDGE = "respan/span-02"
+
+# STT model
+TTS_MODEL = "fish-audio/s3-pro:free"
+
+# Models for infographic generation
+IMG_GEN_MODEL = "meta/muse-image"
+PROMPT_ENHANCER_MODEL = "tencent/hy4-flash"
+IMG_CRITIC_DECISION_MODEL = "respan/span-02"
+IMG_CRITIC_MODEL = "minimax/minimax-m3.1-flash"

@@ -75,6 +75,23 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at      REAL NOT NULL,
     llm_cost        REAL NOT NULL DEFAULT 0   -- USD the model calls of this report have cost
 );
+CREATE TABLE IF NOT EXISTS infographics (
+    id              TEXT PRIMARY KEY,
+    notebook_id     TEXT,
+    title           TEXT NOT NULL,
+    source_slugs    TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    img_path        TEXT NOT NULL DEFAULT '',  -- path in the data store, set when the image is done
+    aspect_ratio    TEXT NOT NULL,
+    instruction     TEXT NOT NULL DEFAULT '',  -- the user's steering for the prompt writer
+    stage           TEXT NOT NULL DEFAULT '',  -- what the run is doing now, for the Studio panel
+    review          TEXT,                      -- JSON: the critic's scores for the shipped image
+    brief           TEXT,                      -- JSON: the facts the image carries (title, summary, sections)
+    drawing_prompt  TEXT NOT NULL DEFAULT '',  -- the prompt the image was drawn from, kept for redraws and edits
+    error           TEXT NOT NULL DEFAULT '',
+    created_at      REAL NOT NULL,
+    llm_cost        REAL NOT NULL DEFAULT 0   -- USD the model calls of this infographic have cost
+);
 """
 
 _PREFERENCES_SCHEMA = """
@@ -110,10 +127,19 @@ _SOURCE_COLUMNS = {
     "indexed": "INTEGER NOT NULL DEFAULT 1",
 }
 
-# Tables that keep what their model calls cost (see services/llm_usage.py).
-COST_TABLES = ("sessions", "jobs", "reports")
+# Columns `infographics` gained while it was being built, for databases that lack them.
+_INFOGRAPHIC_COLUMNS = {
+    "instruction": "TEXT NOT NULL DEFAULT ''",
+    "stage": "TEXT NOT NULL DEFAULT ''",
+    "review": "TEXT",
+    "brief": "TEXT",
+    "drawing_prompt": "TEXT NOT NULL DEFAULT ''",
+}
 
-_JSON_COLUMNS = {"gate", "result", "source_slugs"}
+# Tables that keep what their model calls cost (see services/llm_usage.py).
+COST_TABLES = ("sessions", "jobs", "reports", "infographics")
+
+_JSON_COLUMNS = {"gate", "result", "source_slugs", "review", "brief"}
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
 
@@ -148,6 +174,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for name, definition in _SOURCE_COLUMNS.items():
         if name not in columns:
             conn.execute(f"ALTER TABLE sources ADD COLUMN {name} {definition}")
+
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(infographics)")}
+    for name, definition in _INFOGRAPHIC_COLUMNS.items():
+        if name not in columns:
+            conn.execute(f"ALTER TABLE infographics ADD COLUMN {name} {definition}")
 
     for table in COST_TABLES:  # rows from before costs were tracked start at 0
         columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}

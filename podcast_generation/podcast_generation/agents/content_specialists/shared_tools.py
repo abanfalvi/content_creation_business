@@ -14,7 +14,7 @@ from .utils import get_book_path
 
 
 class SharedContentTools:
-    "Tools shared by the Expert Builder and Script Drafter agents"
+    "Tools shared by the Expert Builder, Script Drafter agents and Infographic generation workflow"
 
     @tool
     @staticmethod

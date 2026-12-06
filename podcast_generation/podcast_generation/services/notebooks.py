@@ -1,7 +1,7 @@
 """Notebooks: the top-level container of the web app.
 
-A notebook groups the sources the user has added, the chats about them and the episodes made from
-them. Sources, chats, jobs and episodes each carry the `notebook_id` of the notebook they belong to.
+A notebook groups the sources the user has added, the chats about them and the episodes, reports and
+infographics made from them. Sources, chats, jobs and episodes each carry the `notebook_id` of the notebook they belong to.
 """
 import logging
 from pathlib import Path
@@ -18,7 +18,8 @@ SELECT n.*,
        (SELECT COUNT(*) FROM sources  WHERE notebook_id = n.id) AS source_count,
        (SELECT COUNT(*) FROM sessions WHERE notebook_id = n.id) AS chat_count,
        (SELECT COUNT(*) FROM episodes WHERE notebook_id = n.id) AS episode_count,
-       (SELECT COUNT(*) FROM reports WHERE notebook_id = n.id) AS report_count
+       (SELECT COUNT(*) FROM reports WHERE notebook_id = n.id) AS report_count,
+       (SELECT COUNT(*) FROM infographics WHERE notebook_id = n.id) AS infographic_count
 FROM notebooks n
 """
 
@@ -66,6 +67,8 @@ def ensure_deletable(notebook_id: str) -> dict:
         raise NotebookError("An episode is still being made. Wait for it to finish, then delete the notebook.", 409)
     if db.one("SELECT 1 AS busy FROM reports WHERE notebook_id = ? AND status = 'running'", [notebook_id]):
         raise NotebookError("A report is still being made. Wait for it to finish, then delete the notebook.", 409)
+    if db.one("SELECT 1 AS busy FROM infographics WHERE notebook_id = ? AND status = 'running'", [notebook_id]):
+        raise NotebookError("An infographic is still being made. Wait for it to finish, then delete the notebook.", 409)
     return notebook
 
 
@@ -73,10 +76,10 @@ def delete_notebook(notebook_id: str) -> None:
     """Permanently remove a notebook and everything in it. Blocking: run it in a worker thread.
 
     Removes its sources (search index entries and the uploaded PDFs), chats, jobs and episodes (including their
-    audio and script files). The chats' conversation history lives in the checkpoint database and is removed by the
+    audio and script files) and infographics (with their images). The chats' conversation history lives in the checkpoint database and is removed by the
     caller first (it needs the async chat engine). A job waiting for approval is simply dropped with its notebook.
     """
-    from . import sources  # sources imports this module, so import it here
+    from . import infographic_creation, sources  # these import this module, so import them here
 
     ensure_deletable(notebook_id)
     for source in sources.list_sources(notebook_id):
@@ -88,7 +91,9 @@ def delete_notebook(notebook_id: str) -> None:
                 Path(path).unlink(missing_ok=True)
             except OSError:
                 log.warning("Could not remove %s while deleting notebook %s", path, notebook_id)
-    for table in ("episodes", "jobs", "sessions", "reports"):
+    for infographic in db.query("SELECT id, img_path FROM infographics WHERE notebook_id = ?", [notebook_id]):
+        infographic_creation.remove_image(infographic)
+    for table in ("episodes", "jobs", "sessions", "reports", "infographics"):
         db.execute(f"DELETE FROM {table} WHERE notebook_id = ?", [notebook_id])
     db.execute("DELETE FROM notebooks WHERE id = ?", [notebook_id])
 

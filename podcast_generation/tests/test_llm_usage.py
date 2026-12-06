@@ -544,5 +544,5 @@ def test_another_notebooks_costs_are_not_listed(client):
 
     body = client.get(f"/api/notebooks/{other}/llm-usage").json()
 
-    assert body == {"total": 0, "chats": [], "reports": [], "podcasts": []}
+    assert body == {"total": 0, "chats": [], "reports": [], "infographics": [], "podcasts": []}
     assert client.get("/api/notebooks/nope/llm-usage").status_code == 404

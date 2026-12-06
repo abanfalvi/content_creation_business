@@ -1,4 +1,4 @@
-import { ArrowLeft, Coins, Pencil } from 'lucide-react'
+import { ArrowLeft, Coins, Pencil, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, api, type Notebook, type Source } from '../api'
 import AddSourcesModal from '../components/AddSourcesModal'
@@ -6,6 +6,7 @@ import ChatPanel from '../components/ChatPanel'
 import ConfirmModal from '../components/ConfirmModal'
 import CostModal from '../components/CostModal'
 import MessageModal from '../components/MessageModal'
+import PreferencesModal from '../components/PreferencesModal'
 import SourcesPanel from '../components/SourcesPanel'
 import StudioPanel from '../components/StudioPanel'
 import TitleInput from '../components/TitleInput'
@@ -24,6 +25,7 @@ export default function NotebookPage({ id }: { id: string }) {
   const [rightOpen, setRightOpen] = usePersistentState('rightOpen', !narrow)
   const [adding, setAdding] = useState(false)
   const [costsOpen, setCostsOpen] = useState(false)
+  const [prefsOpen, setPrefsOpen] = useState(false)
 
   const [notebook, setNotebook] = useState<Notebook | null>(null)
   const [missing, setMissing] = useState(false)
@@ -104,6 +106,12 @@ export default function NotebookPage({ id }: { id: string }) {
           ))}
         {offline && <span className="offline" role="status">Can’t reach the server</span>}
         {notebook && (
+          <button className="btn cost-btn" title="What I remember about how you like answers" onClick={() => setPrefsOpen(true)}>
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            Preferences
+          </button>
+        )}
+        {notebook && (
           <button className="btn cost-btn" title="What the model calls in this notebook have cost" onClick={() => setCostsOpen(true)}>
             <Coins size={16} aria-hidden="true" />
             Costs
@@ -128,6 +136,7 @@ export default function NotebookPage({ id }: { id: string }) {
         <StudioPanel notebookId={id} open={rightOpen} onToggle={() => setRightOpen(!rightOpen)} sources={sources} selectedSlugs={selectedReady} />
       </div>
 
+      {prefsOpen && <PreferencesModal notebookId={id} onClose={() => setPrefsOpen(false)} />}
       {costsOpen && <CostModal notebookId={id} onClose={() => setCostsOpen(false)} />}
       {adding && <AddSourcesModal notebookId={id} onClose={() => setAdding(false)} onUploaded={() => void refresh()} />}
       {removing && (

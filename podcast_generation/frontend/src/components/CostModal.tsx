@@ -45,7 +45,7 @@ function Section({ title, rows, empty }: SectionProps) {
   )
 }
 
-/** What the model calls behind each chat, report and episode of the notebook have cost. */
+/** What the model calls behind each chat, report, infographic and episode of the notebook have cost. */
 export default function CostModal({ notebookId, onClose }: { notebookId: string; onClose: () => void }) {
   const [usage, setUsage] = useState<LlmUsage | null>(null)
   const [problem, setProblem] = useState('')
@@ -66,10 +66,11 @@ export default function CostModal({ notebookId, onClose }: { notebookId: string;
           </div>
           <Section title="Chats" rows={usage.chats} empty="No chats yet." />
           <Section title="Reports" rows={usage.reports.map((r) => ({ ...r, detail: STATE[r.status] }))} empty="No reports yet." />
+          <Section title="Infographics" rows={usage.infographics.map((g) => ({ ...g, detail: STATE[g.status] }))} empty="No infographics yet." />
           <Section title="Podcasts" rows={usage.podcasts.map((p) => ({ ...p, detail: STATE[p.status] }))} empty="No podcasts yet." />
           <p className="muted cost-note">
-            Everything the models do while you chat or while a report or podcast is made: answers, search, speech, naming
-            and the source digests. Preparing a source when you add it is not included, and a chat, report or podcast you
+            Everything the models do while you chat or while a report, infographic or podcast is made: answers, search, speech, naming
+            the drawing and reviewing of images, and the source digests. Preparing a source when you add it is not included, and a chat, report, infographic or podcast you
             delete takes its cost with it.
           </p>
         </>

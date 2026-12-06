@@ -1,9 +1,11 @@
-import { AlertCircle, CheckCircle2, FileText, Loader2, Mic, PanelRightClose, PanelRightOpen, Trash2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, FileText, ImageIcon, Loader2, Mic, PanelRightClose, PanelRightOpen, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Episode, type FormatInfo, type GenerateOptions, type Job, type ReportSummary, type Source } from '../api'
+import { ASPECT_LABELS, api, type Episode, type FormatInfo, type GenerateOptions, type Infographic, type InfographicOptions, type Job, type ReportSummary, type Source } from '../api'
 import { POLL_FAST, POLL_IDLE, formatTime, usePolling } from '../hooks'
 import ApprovalModal from './ApprovalModal'
 import GenerateModal from './GenerateModal'
+import InfographicModal from './InfographicModal'
+import InfographicViewModal from './InfographicViewModal'
 import ReportModal from './ReportModal'
 
 // Jobs only change on their own while one is running. A job waiting for approval changes when the user decides,
@@ -12,11 +14,15 @@ const jobsPace = (list: Job[]) => (list.some((j) => j.status === 'running') ? PO
 // A report is written in the background, so its row only changes while it is running.
 const reportsPace = (list: ReportSummary[]) => (list.some((r) => r.status === 'running') ? POLL_FAST : POLL_IDLE)
 
-// One row of the studio's list: an episode run that is not finished (or failed), a finished episode, or a report.
+// An infographic is drawn in the background (minutes), so its row only changes while it is running.
+const infographicsPace = (list: Infographic[]) => (list.some((i) => i.status === 'running') ? POLL_FAST : POLL_IDLE)
+
+// One row of the studio's list: an episode run that is not finished (or failed), a finished episode, a report or an infographic.
 type Entry = { key: string; at: number; attention: boolean } & (
   | { kind: 'job'; job: Job }
   | { kind: 'episode'; episode: Episode }
   | { kind: 'report'; report: ReportSummary }
+  | { kind: 'infographic'; infographic: Infographic }
 )
 
 interface Props {
@@ -36,6 +42,10 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
   const { data: reports, refresh: refreshReports } = usePolling(() => api.reports(notebookId), reportsPace, [] as ReportSummary[])
   const [customizingReport, setCustomizingReport] = useState(false) // the "Customize report" dialog
   const [openReport, setOpenReport] = useState<ReportSummary | null>(null) // the report being read
+  const { data: infographics, refresh: refreshInfographics } = usePolling(() => api.infographics(notebookId), infographicsPace, [] as Infographic[])
+  const [customizingInfographic, setCustomizingInfographic] = useState(false) // the "Customize infographic" dialog
+  const [openInfographicId, setOpenInfographicId] = useState<string | null>(null) // the infographic being viewed
+  const openInfographic = infographics.find((i) => i.id === openInfographicId && i.status === 'done') ?? null
 
   // The formats are files on the server: load them once. If they cannot be loaded the dialog says so and the server
   // makes the episode in its default format.
@@ -110,6 +120,21 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
     await refreshReports()
   }
 
+  // Starts the infographic from the dialog. A refusal (for example a source that is not ready) is thrown back to the dialog.
+  async function generateInfographic(options: InfographicOptions) {
+    await api.createInfographic(notebookId, selectedSlugs, options)
+    await refreshInfographics()
+  }
+
+  async function removeInfographic(id: string) {
+    try {
+      await api.deleteInfographic(id)
+    } catch {
+      return // the list refreshes below either way; one that is already gone just disappears
+    }
+    await refreshInfographics()
+  }
+
   async function removeReport(id: string) {
     try {
       await api.deleteReport(id)
@@ -156,6 +181,7 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
     ...jobs.filter((j) => j.status !== 'done').map((job): Entry => ({ kind: 'job', key: `job:${job.id}`, at: job.created_at, attention: job.status === 'awaiting_approval', job })),
     ...episodes.map((episode): Entry => ({ kind: 'episode', key: `episode:${episode.id}`, at: episode.created_at, attention: false, episode })),
     ...reports.map((report): Entry => ({ kind: 'report', key: `report:${report.id}`, at: report.created_at, attention: false, report })),
+    ...infographics.map((infographic): Entry => ({ kind: 'infographic', key: `infographic:${infographic.id}`, at: infographic.created_at, attention: false, infographic })),
   ].sort((a, b) => Number(b.attention) - Number(a.attention) || b.at - a.at)
 
   function renderEntry(entry: Entry) {
@@ -247,6 +273,35 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
           </li>
         )
       }
+      case 'infographic': {
+        const g = entry.infographic
+        return (
+          <li key={entry.key} className={`card${g.status === 'failed' ? ' job failed' : ''}`}>
+            <div className="card-top">
+              <span className="card-title">
+                <TypeIcon kind="infographic" />
+                {g.status === 'done' ? (
+                  <button className="link-btn" title="Open the infographic" onClick={() => setOpenInfographicId(g.id)}>{g.title}</button>
+                ) : (
+                  <strong>{g.title}</strong>
+                )}
+              </span>
+              <span className="card-actions">
+                {g.status === 'running' && <Loader2 size={16} className="spin" aria-label="Drawing" />}
+                {g.status === 'failed' && <AlertCircle size={16} className="bad" aria-label="Failed" />}
+                {g.status !== 'running' && (
+                  <button className="icon-btn danger" aria-label={`Delete infographic ${g.title}`} title="Delete" onClick={() => void removeInfographic(g.id)}>
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </span>
+            </div>
+            <span className="muted small">{ASPECT_LABELS[g.aspect_ratio] ?? g.aspect_ratio} · {formatTime(g.created_at)}</span>
+            {g.status === 'running' && <p className="muted small">{g.stage || 'Working'}… this can take a few minutes.</p>}
+            {g.status === 'failed' && <p className="bad small">{g.error || 'Something went wrong.'}</p>}
+          </li>
+        )
+      }
     }
   }
 
@@ -266,6 +321,9 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
         <button className="btn action" disabled={selectedSlugs.length === 0} title={selectedSlugs.length === 0 ? 'Select a source to write a report about it' : 'Write a report from the selected sources'} onClick={() => setCustomizingReport(true)}>
           <FileText size={20} /> Generate report
         </button>
+        <button className="btn action" disabled={selectedSlugs.length === 0} title={selectedSlugs.length === 0 ? 'Select a source to draw an infographic of it' : 'Draw an infographic from the selected sources'} onClick={() => setCustomizingInfographic(true)}>
+          <ImageIcon size={20} /> Generate infographic
+        </button>
       </div>
       {generateHint && <p className="muted small hint">{generateHint}</p>}
 
@@ -273,8 +331,8 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
         <h3 className="section-title">Generations</h3>
         {entries.length === 0 ? (
           <div className="empty compact">
-            <p>Generated episodes and reports will be saved here.</p>
-            <p className="muted">Select sources, then choose Generate podcast or Generate report.</p>
+            <p>Generated episodes, reports and infographics will be saved here.</p>
+            <p className="muted">Select sources, then choose what to generate.</p>
           </div>
         ) : (
           <ul className="cards">{entries.map(renderEntry)}</ul>
@@ -290,6 +348,16 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
           onGenerate={generateReport}
         />
       )}
+
+      {customizingInfographic && (
+        <InfographicModal
+          sourceCount={selectedSlugs.length}
+          onClose={() => setCustomizingInfographic(false)}
+          onGenerate={generateInfographic}
+        />
+      )}
+
+      {openInfographic && <InfographicViewModal infographic={openInfographic} onClose={() => setOpenInfographicId(null)} />}
 
       {openReport && <ReportModal reportId={openReport.id} title={openReport.title} onClose={() => setOpenReport(null)} />}
 
@@ -316,9 +384,9 @@ export default function StudioPanel({ notebookId, open, onToggle, sources, selec
 }
 
 /** Tells the kinds of generation apart in the list: the same icons as the two Generate buttons. */
-function TypeIcon({ kind }: { kind: 'episode' | 'report' }) {
-  const Icon = kind === 'episode' ? Mic : FileText
-  const label = kind === 'episode' ? 'Episode' : 'Report'
+function TypeIcon({ kind }: { kind: 'episode' | 'report' | 'infographic' }) {
+  const Icon = kind === 'episode' ? Mic : kind === 'report' ? FileText : ImageIcon
+  const label = kind === 'episode' ? 'Episode' : kind === 'report' ? 'Report' : 'Infographic'
   return (
     <span className="gen-icon" title={label}>
       <Icon size={16} aria-label={label} />

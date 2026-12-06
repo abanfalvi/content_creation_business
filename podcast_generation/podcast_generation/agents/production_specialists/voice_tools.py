@@ -1,12 +1,9 @@
 from openrouter import OpenRouter
 
-from podcast_generation.agents.models import track_call
+from podcast_generation.agents.models import track_call, TTS_MODEL
 from podcast_generation.services import llm_usage
 from podcast_generation.settings import project_path
 import os
-
-TTS_MODEL = "fish-audio/s2.1-pro-free:free"
-
 
 
 class VoiceAgentsTools:

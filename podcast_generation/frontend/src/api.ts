@@ -9,6 +9,7 @@ export interface Notebook {
   chat_count: number
   episode_count: number
   report_count: number
+  infographic_count: number
 }
 
 export type SourceStatus = 'processing' | 'ready' | 'failed'
@@ -114,6 +115,56 @@ export interface Report extends ReportSummary {
   content: string
 }
 
+export type InfographicStatus = 'running' | 'done' | 'failed'
+
+/** The shapes an infographic can be drawn in, portrait first (the default); the server validates the same ratios. */
+export const ASPECT_RATIOS = ['9:16', '3:2', '1:1'] as const
+export type AspectRatio = (typeof ASPECT_RATIOS)[number]
+/** What the UI calls each ratio: people pick a shape, not a ratio. */
+export const ASPECT_LABELS: Record<AspectRatio, string> = { '9:16': 'Portrait', '3:2': 'Landscape', '1:1': 'Square' }
+
+/** What the strict reviewer made of the shipped image. `scores` are 1-5 per dimension; none if it went out unreviewed. */
+export interface InfographicReview {
+  reviewed: boolean
+  /** How many drawing passes it took. */
+  attempts: number
+  scores: Record<string, number>
+  average: number | null
+  /** Whether it cleared the bar; false when the passes ran out and the best attempt shipped. */
+  passed: boolean | null
+}
+
+/** The facts an infographic carries, written before it was designed. */
+export interface InfographicBrief {
+  title: string
+  summary: string
+  sections: { label: string; value: string; detail: string }[]
+}
+
+export interface Infographic {
+  id: string
+  title: string
+  status: InfographicStatus
+  /** What a running one is doing now ("Drawing the infographic", ...); empty otherwise. */
+  stage: string
+  error: string
+  aspect_ratio: AspectRatio
+  source_slugs: string[]
+  created_at: number
+  /** The image, once it is done. */
+  image_url: string | null
+  review: InfographicReview | null
+  /** The brief the image was designed from; null for one made before briefs. */
+  brief: InfographicBrief | null
+  /** The prompt the image was drawn from; empty for one made before it was kept. */
+  drawing_prompt: string
+}
+
+export interface InfographicOptions {
+  aspectRatio?: AspectRatio // the server's default (portrait) when left out
+  instructions?: string // steers the design; the server's prompt writer decides the rest
+}
+
 export interface Episode {
   id: string
   slug: string
@@ -133,7 +184,7 @@ export interface Preference {
   evidence: string
 }
 
-/** What the model calls behind one chat, report or episode run cost, in USD. */
+/** What the model calls behind one chat, report, infographic or episode run cost, in USD. */
 export interface CostRow {
   id: string
   title: string
@@ -141,11 +192,12 @@ export interface CostRow {
   created_at: number
 }
 
-/** What a notebook's chats, reports and episode runs have cost so far (GET /notebooks/:id/llm-usage). */
+/** What a notebook's chats, reports, infographics and episode runs have cost so far (GET /notebooks/:id/llm-usage). */
 export interface LlmUsage {
   total: number
   chats: CostRow[]
   reports: (CostRow & { format: string; status: ReportStatus })[]
+  infographics: (CostRow & { status: InfographicStatus })[]
   podcasts: (CostRow & { status: JobStatus })[]
 }
 
@@ -255,6 +307,16 @@ export const api = {
       format_description: options.formatDescription,
     })),
   deleteReport: (reportId: string) => request<void>(`/reports/${reportId}`, { method: 'DELETE' }),
+
+  infographics: (notebookId: string) => request<Infographic[]>(`/notebooks/${notebookId}/infographics`),
+  // An infographic is drawn in the background (minutes): this returns it as `running`, and the list shows its stage.
+  createInfographic: (notebookId: string, sourceSlugs: string[], options: InfographicOptions = {}) =>
+    request<Infographic>(`/notebooks/${notebookId}/infographics`, json({
+      source_slugs: sourceSlugs,
+      aspect_ratio: options.aspectRatio,
+      instructions: options.instructions,
+    })),
+  deleteInfographic: (infographicId: string) => request<void>(`/infographics/${infographicId}`, { method: 'DELETE' }),
 }
 
 /** Ask a question and receive the answer as it is written (server-sent events over a POST). */

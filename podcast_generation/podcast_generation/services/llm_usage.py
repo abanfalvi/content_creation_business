@@ -83,7 +83,9 @@ def charge_usage(response) -> None:
     """Count a raw OpenRouter SDK response (embeddings, rerank, speech-to-text, decisions) by its `usage.cost`."""
     cb = _current.get()
     if cb is not None:
-        cb.price(getattr(getattr(response, "usage", None), "cost", None))
+        cost = getattr(getattr(response, "usage", None), "cost", None)
+        # The SDK's optional fields can hold an UNSET marker instead of None: only a number is a price.
+        cb.price(cost if isinstance(cost, (int, float)) else None)
 
 
 def charge_generation(gen_id: str | None) -> None:
@@ -138,13 +140,18 @@ def record(table: str, row_id: str, cb: CostCallback) -> None:
 
 
 def notebook_costs(notebook_id: str) -> dict:
-    """What each chat, report and episode run of a notebook has cost, newest first, for the cost dialog."""
+    """What each chat, report, infographic and episode run of a notebook has cost, newest first, for the cost dialog."""
     chats = db.query(
         "SELECT id, title, llm_cost AS cost, created_at FROM sessions WHERE notebook_id = ? ORDER BY created_at DESC",
         [notebook_id],
     )
     reports = db.query(
         "SELECT id, title, format, status, llm_cost AS cost, created_at FROM reports WHERE notebook_id = ? "
+        "ORDER BY created_at DESC, rowid DESC",
+        [notebook_id],
+    )
+    infographics = db.query(
+        "SELECT id, title, status, llm_cost AS cost, created_at FROM infographics WHERE notebook_id = ? "
         "ORDER BY created_at DESC, rowid DESC",
         [notebook_id],
     )
@@ -159,5 +166,5 @@ def notebook_costs(notebook_id: str) -> dict:
         result = run["result"] or {}
         title = result.get("episode_title") or result.get("title") or run["source_title"] or "Episode"
         podcasts.append({"id": run["id"], "title": title, "status": run["status"], "cost": run["cost"], "created_at": run["created_at"]})
-    total = sum(row["cost"] for row in (*chats, *reports, *podcasts))
-    return {"total": total, "chats": chats, "reports": reports, "podcasts": podcasts}
+    total = sum(row["cost"] for row in (*chats, *reports, *infographics, *podcasts))
+    return {"total": total, "chats": chats, "reports": reports, "infographics": infographics, "podcasts": podcasts}

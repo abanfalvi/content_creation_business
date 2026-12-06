@@ -1,8 +1,12 @@
 import logging
 import os
 import re
+import shutil
+import tempfile
+import time
 from functools import cache
 import base64
+from pathlib import Path
 from typing import Dict
 
 from langchain_core.messages import HumanMessage
@@ -55,24 +59,67 @@ def evaluate_rubric(rubric_scores: RubricScores, attempts: int = 0) -> dict:
     }
 
 
+_TURN_START = re.compile(r"^\*\*([^*\n]+?):\*\*[ \t]*", re.M)  # `**Speaker:**` at the start of a line
+
+
 def parse_turns(script_path: str) -> list[tuple[str, str]]:
+    """The script's (speaker, line) pairs. A turn starts at a `**Speaker:**` marker at the start of a line and runs to
+    the next one, so emphasis inside a line cannot cut it short. Asterisks left in a line are dropped: the voice model
+    would read them aloud."""
     with open(project_path(script_path), encoding="utf-8") as f:
         text = f.read()
-    return re.findall(r"\*\*(.+?):\*\*\s*(.+?)(?=\*\*|\Z)", text, re.S)
+    marks = list(_TURN_START.finditer(text))
+    turns = []
+    for mark, following in zip(marks, marks[1:] + [None]):
+        line = text[mark.end():following.start() if following else len(text)].replace("**", "").strip()
+        if line:
+            turns.append((mark.group(1).strip(), line))
+    return turns
+
+
+VOICE_ATTEMPTS = 3  # tries for one turn; a rate limit or a dropped connection usually clears on the next
+VOICE_RETRY_SECONDS = 2.0  # the wait after the first failed try, doubled after each further one
+
+
+def _voice_turn(line: str, voice: str, clip_path: str):
+    """One turn as an AudioSegment: synthesised and decoded, retried, since a long episode is a few dozen calls and
+    one hiccup should not cost the rest. Raises the last error once the tries run out."""
+    AudioSegment = get_audio_segment()
+    for attempt in range(1, VOICE_ATTEMPTS + 1):
+        try:
+            VoiceAgentsTools.generate_audio(line, voice=voice, output_path=clip_path)
+            return AudioSegment.from_mp3(clip_path)
+        except Exception as err:  # noqa: BLE001 - any failure of the call or of reading its audio is retried the same way
+            if attempt == VOICE_ATTEMPTS:
+                raise
+            delay = VOICE_RETRY_SECONDS * 2 ** (attempt - 1)
+            log.warning("Voicing failed (try %d/%d): %s; retrying in %.0f s", attempt, VOICE_ATTEMPTS, err, delay)
+            time.sleep(delay)
+
 
 def build_episode(script_path: str, voice_map: dict[str, str], output_path: str) -> str:
     AudioSegment = get_audio_segment()
     turns = parse_turns(script_path)
+    if not turns:
+        raise ValueError("The script has no turns to voice: expected lines that start with **Speaker:**.")
+    for number, (speaker, _) in enumerate(turns, start=1):  # before the first call, so nothing is paid for a script that cannot be voiced
+        if speaker not in voice_map:
+            raise ValueError(f"Turn {number} of {len(turns)} is by '{speaker}', who has no voice (voices: {', '.join(voice_map)}).")
     episode = AudioSegment.empty()
     silence = AudioSegment.silent(duration=300)
 
     TMP_DIR.mkdir(parents=True, exist_ok=True)
-    for i, (speaker, line) in enumerate(turns):
-        clip_path = str(TMP_DIR / f"turn_{i}.mp3") 
-        VoiceAgentsTools.generate_audio(line.strip(), voice=voice_map[speaker], output_path=clip_path)
-        episode += AudioSegment.from_mp3(clip_path) + silence
-
-    episode.export(project_path(output_path), format="mp3")
+    clips = Path(tempfile.mkdtemp(prefix="episode_", dir=TMP_DIR))  # this run's own folder: runs do not share clip names
+    try:
+        for number, (speaker, line) in enumerate(turns, start=1):
+            try:
+                clip = _voice_turn(line, voice_map[speaker], str(clips / f"turn_{number}.mp3"))
+            except Exception as err:
+                raise RuntimeError(f"Could not voice turn {number} of {len(turns)} ({speaker}): {err}") from err
+            episode += clip + silence
+        episode.export(project_path(output_path), format="mp3")
+    finally:
+        shutil.rmtree(clips, ignore_errors=True)
     return output_path
 
 def call_audio_engineer_agent(audio_path: str, script: str, thread_id: str, undesired_steps: Dict[str, str] | None, user_feedback: str = "") -> tuple[str, RubricScores]:
