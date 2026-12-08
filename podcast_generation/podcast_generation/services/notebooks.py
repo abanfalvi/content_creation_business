@@ -69,6 +69,8 @@ def ensure_deletable(notebook_id: str) -> dict:
         raise NotebookError("A report is still being made. Wait for it to finish, then delete the notebook.", 409)
     if db.one("SELECT 1 AS busy FROM infographics WHERE notebook_id = ? AND status = 'running'", [notebook_id]):
         raise NotebookError("An infographic is still being made. Wait for it to finish, then delete the notebook.", 409)
+    if db.one("SELECT 1 AS busy FROM figures WHERE notebook_id = ? AND status = 'running'", [notebook_id]):
+        raise NotebookError("A diagram or demo is still being made. Wait for it to finish, then delete the notebook.", 409)
     return notebook
 
 
@@ -79,7 +81,7 @@ def delete_notebook(notebook_id: str) -> None:
     audio and script files) and infographics (with their images). The chats' conversation history lives in the checkpoint database and is removed by the
     caller first (it needs the async chat engine). A job waiting for approval is simply dropped with its notebook.
     """
-    from . import infographic_creation, sources  # these import this module, so import them here
+    from . import figures, infographic_creation, sources  # these import this module, so import them here
 
     ensure_deletable(notebook_id)
     for source in sources.list_sources(notebook_id):
@@ -93,6 +95,7 @@ def delete_notebook(notebook_id: str) -> None:
                 log.warning("Could not remove %s while deleting notebook %s", path, notebook_id)
     for infographic in db.query("SELECT id, img_path FROM infographics WHERE notebook_id = ?", [notebook_id]):
         infographic_creation.remove_image(infographic)
+    figures.delete_figures("notebook_id", notebook_id)
     for table in ("episodes", "jobs", "sessions", "reports", "infographics"):
         db.execute(f"DELETE FROM {table} WHERE notebook_id = ?", [notebook_id])
     db.execute("DELETE FROM notebooks WHERE id = ?", [notebook_id])

@@ -28,6 +28,8 @@ FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"  # built React app, served by
 # E2B sandbox template the audio engineer agent edits in (Remotion pre-installed).
 # Build it once with `uv run python -m podcast_generation.sandbox_template`.
 E2B_TEMPLATE = os.environ.get("E2B_TEMPLATE", "podcast-remotion")
+# For interactive demos in the chat. Build it once with `uv run python -m podcast_generation.sandbox_template demo`.
+E2B_DEMO_TEMPLATE = os.environ.get("E2B_DEMO_TEMPLATE", "podcast-demo")
 
 # --- Files that live inside the package --------------------------------------------
 SKILLS_DIR = PACKAGE_DIR / "skills"                 # skill files, one folder per tier

@@ -1,61 +1,74 @@
 # Podcast Generation
 
-A multi-agent pipeline that turns a source (a PDF or a YouTube video) into a finished podcast episode, wrapped in a web app
-(**Level Up Lab**). You add sources; the app ingests them, lets you chat with the ones you select, and
-generates episodes: it invents an expert persona to "interview", plans and writes a two-voice script, checks
-that script against the source, then synthesises and edits the audio. A human approves the script; the audio engineer scores the finished audio on a rubric itself and the average decides whether it ships. Everything else runs on its own.
+A multi-agent pipeline that turns a source (a PDF or a YouTube video) into finished content, wrapped in a web app
+(**Level Up Lab**). Everything lives inside a **notebook**: you add sources to it, the app ingests them, you chat with
+the ones you select, and you generate artifacts from them — **podcast episodes** (an invented expert persona is
+"interviewed" in a two-voice script that is checked against the source, then voiced and edited, with a human approving
+the script and a rubric deciding whether the audio ships), **reports** (written markdown documents), **infographics**
+(image briefs drawn and reviewed by a vision model) and, right inside a chat, **figures** (diagrams and interactive
+demos made in the background). Every model call's cost is tracked per notebook. Everything runs on its own except the
+script approval.
 
+- **Home page**: your notebooks, with counts of their sources, chats, episodes, reports and infographics.
 - **Sources** (left): add PDFs (upload or drag and drop) or YouTube videos (paste a link). They are processed automatically; tick the ones you want to work with.
-- **Chat** (middle): ask questions about the ticked sources, with the supporting passages shown. Start as many chats as you like.
-- **Studio** (right): *Generate podcast* for the ticked sources (you approve the script; the audio is rubric-scored automatically). Tick one source for an
-  episode about it, or several for **one combined episode** that draws on all of them.
+- **Chat** (middle): ask questions about the ticked sources in **QA mode** (answers with numbered citations and the supporting passages shown), or switch to **Agent mode** to also grep the raw files and ask for a diagram or an interactive demo, which is made in the background and delivered into the chat. Start as many chats as you like. A ring shows how much of the model's context window the chat uses; the app remembers what you tell it about how you like answers (preferences), and shows what a notebook has cost so far.
+- **Studio** (right): generate an artifact from the ticked sources — a **podcast episode** (you approve the script; the audio is rubric-scored automatically), a **report**, or an **infographic**. Tick one source for an artifact about it, or several for **one combined artifact** that draws on all of them.
 
 Built on [LangGraph](https://github.com/langchain-ai/langgraph) / [LangChain](https://github.com/langchain-ai/langchain).
-Every model call is routed through [OpenRouter](https://openrouter.ai/) and traced in
-[Opik](https://www.comet.com/site/products/opik/).
+Every model call is routed through [OpenRouter](https://openrouter.ai/), traced in
+[Opik](https://www.comet.com/site/products/opik/), and priced into a per-notebook cost total.
 
 ## How it works
 
 ```
- PDF ──► INGEST ──► CONTENT ──────────────────────────► PRODUCTION
-         parse                                          TTS per turn
-         chunk       Expert Profile Builder              Audio Engineer
-         embed       Script Planner  ─► plan w/ citations  rubric score
-         digest      Script Drafter  ◄─ 3 evaluators       │
-                          │                               avg >= 4?
-                     human gate (approve script)          (else edit again)
-                          │                                    │
-                          └──────── approved runs become lessons ──► skills ──┐
-                                          ▲                                    │
-                                          └────── loaded into agents' next runs┘
+ PDF ──► INGEST ──► CONTENT ──────────────────────────► PRODUCTION ──► (optional, currently disconnected) ──► DISTRIBUTION
+ YouTube   parse     Expert Profile Builder              TTS per turn      social posts, publishing
+           chunk     Script Planner  ─► plan w/ citations  Audio Engineer    (agents present in the repo but
+           embed     Script Drafter  ◄─ 3 evaluators       rubric score      gitignored and not wired in)
+           digest        │                                 │
+                     human gate (approve script)          avg >= 4?
+                                                        (else edit again)
+
+Beside the episode pipeline, per notebook: QA/agent chat (with figures), reports, infographics.
 ```
 
 Three ideas run through the whole design:
 
-1. **The book is the only source of truth.** Every claim in the script has to trace back to a line
-   of the book. The planner cites line numbers, the drafter only writes what the plan supports, and
-   independent evaluators check the result against the book.
-2. **Directors route, specialists work.** Each stage has a *director* agent that does no
-   creative work itself. It decides which *specialist* runs next and passes feedback along.
-3. **Runs improve the next run.** Approved runs are mined for lessons, which are fed back to the
-   specialists as warnings, and (optionally) converted into reusable skill files.
+1. **The source is the only source of truth.** Every claim in a script has to trace back to a line of the source.
+   The planner cites line numbers, the drafter only writes what the plan supports, and independent evaluators check
+   the result against the source. Chat answers carry `[[ref]]` citations to the passages they used, and a guardrail
+   checks the answer's grounding.
+2. **Directors route, specialists work.** Each stage has a *director* agent that does no creative work itself. It
+   decides which *specialist* runs next and passes feedback along.
+3. **Everything is a background job with a status.** Ingestion, episode generation, reports and infographics all run
+   async; the UI polls and shows progress stages. Human gates (script approval) are LangGraph interrupts that survive
+   a server restart.
 
-### 1. Ingest a book
+### 1. Ingest a source
 
 Adding a PDF in the web app runs `preprocess_book` ([pipeline.py](podcast_generation/book_preprocessing/pipeline.py)),
-one book at a time in the background, and produces everything the agents (and the chat) read later. The book's title
+one source at a time in the background, and produces everything the agents (and the chat) read later. The source's title
 comes from the file name.
 
 | Step | What happens | Output |
 |---|---|---|
-| Parse | The PDF is sent to MinerU in 200-page batches and converted to Markdown | `data/<slug>/book_content.md` |
+| Parse | The PDF is sent to MinerU (Datalab) in 200-page batches and converted to Markdown | `data/<slug>/book_content.md` |
 | Chunk | The table of contents is matched to headers to find chapter boundaries; the text is split into ~2k-character chunks | chunks tagged with `chapter` |
 | Contextualise | An LLM writes a short summary of each chunk's neighbours, so an isolated chunk still says where it sits in the book | `context_summary` per chunk |
-| Embed | Chunks are embedded and stored in Chroma, keyed by `book_slug` (re-ingesting a book replaces its chunks) | `podcast_books_db/` |
+| Embed | Chunks are embedded and stored in Chroma, keyed by `source_slug` (re-ingesting replaces its chunks) | `podcast_books_db/` |
 
-The *slug* is the book's identity everywhere: the title lowercased with spaces, colons and commas
+The *slug* is the source's identity everywhere: the title lowercased with spaces, colons and commas
 turned into underscores (`get_book_path` in [utils.py](podcast_generation/agents/content_specialists/utils.py)). It names the
 `data/<slug>/` folder and filters vector search.
+
+Each indexed source records the **index version** (embedding model + chunker, see
+[index_version.py](podcast_generation/book_preprocessing/index_version.py)). Sources indexed with an older version
+show as stale at startup and can be rebuilt without re-parsing:
+
+```bash
+uv run python -m podcast_generation.services.reindex --dry-run   # list stale sources
+uv run python -m podcast_generation.services.reindex             # rebuild them, one at a time
+```
 
 ### Adding a YouTube video
 
@@ -75,16 +88,45 @@ A short (unindexed) video changes what the agents do, because there is nothing t
   paragraphs with their time stamps, so answers cite them like any other passage.
 - **No digest** is built when an episode is generated; the Expert Builder's `read_book_digest` returns the whole transcript with line
   numbers instead, the Planner reads the file as it does for a book, and `retrieve_info` says that the source has no index rather than
-  returning nothing (which would read as "the book never says this").
+  returning nothing (which would read as "the source never says this").
 
 Requirements: `OPENROUTER_API_KEY`, and Node.js or Deno on the PATH (YouTube needs a JavaScript runtime for `yt-dlp`). Videos longer than 8 hours,
 live streams, playlists and channel links are refused. The transcript is kept if a later step fails, and reused when the same video is added again.
 
-Agents reach the book in three ways: **`retrieve_info`** (semantic search: the top 75 chunks for the
-book are reranked down to 6 and returned with their context summaries), **line-range reads** of
-`book_content.md`, and **grep** over the `data/` folder.
+Agents reach the source in three ways: **`semantic_search_sources`** / **`keyword_search_sources`** (vector and keyword search: the top 75
+chunks for the source are reranked down to 6 and returned with their context summaries), **line-range reads** of
+`book_content.md`, and **grep** over the `data/` folder (agent mode only; model-written patterns are abandoned after a
+timeout, hence the `regex` dependency).
 
-### 2. Content: from book to approved script
+### 2. Chat: QA mode and Agent mode
+
+The chat is an agent ([qa_chat/](podcast_generation/agents/qa_chat/)), not a fixed chain. A selector next to the
+message box switches between two modes, each with its own slice of the system prompt:
+
+- **QA**: `semantic_search_sources`, `keyword_search_sources`, `read_full_source`, plus the preference tools
+  (`update_user_preference`, `forget_user_preference`). Answers cite passages inline as `[[ref]]`, which the UI turns
+  into numbered badges; a guardrail (`check_grounding`) flags answers that claim more than their passages support.
+- **Agent**: all of the above plus `grep_sources`, `make_diagram` and `make_demo`.
+
+**Figures** ([services/figures.py](podcast_generation/services/figures.py)) are what the last two tools start: a row in
+the `figures` table goes `running` → `done`/`failed` while a visual specialist works in an [E2B](https://e2b.dev)
+sandbox, and the result is delivered back into the chat as a follow-up turn (a diagram with its picture, a demo with
+the creator's note):
+
+- **Diagram** (`visual_specialists/diagram_creator/`): writes SVG, renders it to PNG (`resvg-py`) and looks at the
+  render, in a write-and-check loop, then saves it under `diagrams/` in the data store.
+- **Demo** (`visual_specialists/demo_creator/`): writes an interactive HTML/Remotion demo, runs it in the sandbox
+  (template built by [sandbox_template.py](podcast_generation/sandbox_template.py)) and checks the console, then
+  saves it under `demos/`.
+
+**Preference memory** ([services/preferences.py](podcast_generation/services/preferences.py)): one live value per
+(scope, notebook, attribute) slot — answer length, tone, jargon level, and more, plus free-form "other" keys. Explicit
+statements override inferred ones, notebook values override global ones, and the chat's answers are steered by the
+resolved preferences (the modal lets you review and delete them). **Context usage**
+([services/context_usage.py](podcast_generation/services/context_usage.py)) looks up each model's context window
+(OpenRouter's models endpoint; `CHAT_CONTEXT_WINDOW` overrides) and the UI shows the share used as a ring.
+
+### 3. Content: from source to approved script
 
 **Several sources, one episode.** When more than one source is ticked, `prepare_combined_source`
 ([combined.py](podcast_generation/book_preprocessing/combined.py)) joins them into one virtual source with its own
@@ -94,11 +136,17 @@ slug, so line numbers, the digest, grep, the plan's citations, the persona, the 
 `retrieve_info` searches every member's chunks and labels each passage with its source, and the prompts tell the agents
 to keep each claim attributed to its own source. The job stores the member slugs and the combined title in `result`.
 
+**Episode formats.** A generation can pick a format (deep dive, critical overview, debate, brief, custom — the markdown
+files in [content_specialists/formats/](podcast_generation/agents/content_specialists/formats/)) plus free-form custom
+instructions. Together they form the run's *brief*, written to `data/<slug>/episode_brief.md`; the director appends it
+to each specialist's query and the evaluators see it. The default format with no instructions writes no file, so such a
+run is exactly the plain pipeline. The episode also gets a short LLM-written title.
+
 Before the director starts, a new generation job builds the **book digest** (`digest_book` in
 [digest.py](podcast_generation/book_preprocessing/digest.py)), because only the expert builder and the planner read it, so
-ingestion and chat don't pay for it. A map/reduce pass over the whole book builds a line-cited map: thesis,
+ingestion and chat don't pay for it. A map/reduce pass over the whole source builds a line-cited map: thesis,
 structure, frameworks, examples, objections, verbatim author quotes. Quotes are verified against the text, and the
-digest is skipped if the book file hasn't changed since the last one. Output: `data/<slug>/book_digest.md`.
+digest is skipped if the source file hasn't changed since the last one. Output: `data/<slug>/book_digest.md`.
 
 The **Content Director** ([director/](podcast_generation/agents/content_specialists/director/)) sequences the
 specialists. Each of its tool calls sets `active_agent` in the state, and a middleware swaps in the
@@ -111,12 +159,12 @@ build_expert_profile ─► review_expert_profile ─► draft_script ─► hum
                         fails the check ─┘                          └────────────  director, which re-routes
 ```
 
-- **Expert Profile Builder** reads the book digest first, then retrieves and reads further passages,
+- **Expert Profile Builder** reads the source digest first, then retrieves and reads further passages,
   and writes `expert_persona.md`: a *fictional* expert (Identity, Core arguments, Voice, Signature
-  material, Likely pushback), grounded in the book. The director then reviews the persona against an
-  explicit checklist (clearly fictional, every claim traceable to the book, all five sections, consistent,
+  material, Likely pushback), grounded in the source. The director then reviews the persona against an
+  explicit checklist (clearly fictional, every claim traceable to the source, all five sections, consistent,
   enough material to write dialogue) and either sends it back with specific criticism or moves on.
-- **Script Planner** does *all* of the book research. It reads the whole book in windows, keeps working
+- **Script Planner** does *all* of the source research. It reads the whole source in windows, keeps working
   notes, and writes `script_plan.md`: thesis, cold-open candidates, setup, four to six main segments
   (one idea each, with self-contained evidence), a counterargument ("the turn"), a practical close and outro takeaways.
   **Every piece of evidence ends with a line citation** like `[L120-135]`. An automated check
@@ -128,8 +176,9 @@ build_expert_profile ─► review_expert_profile ─► draft_script ─► hum
   `**Speaker:** line` turns because the audio stage parses it directly. It is not supposed to research:
   `retrieve_info` is only a fallback for confirming or filling a thin spot in the plan.
 - **Revision loop** ([revision_loop.py](podcast_generation/agents/content_specialists/script_drafter_agent/revision_loop.py)).
-  When the drafter finishes, three evaluators run in parallel against the script and the book:
-  *fidelity* (does the script match the book?), *structure* (alternating turns, pacing, no repeats) and
+  When the drafter finishes, three evaluators run in parallel against the script and the source:
+
+  *fidelity* (does the script match the source?), *structure* (alternating turns, pacing, no repeats) and
   *depth* (does it reach second examples and mechanisms?). Each returns a 0–1 score and findings that quote
   the exact spot to fix. If the average is at least 0.8 the script passes. Otherwise an integrator merges the
   findings (fidelity > structure > depth) into one set of instructions and sends them back to the drafter,
@@ -143,7 +192,7 @@ their context grows long they call it, and a cheap model replaces the whole hist
 entry (what's been read or written, confirmed facts with line citations, ruled-out paths, open feedback, next
 steps). The agent chooses when to do it, rather than a middleware trimming at a fixed token count.
 
-### 3. Production: from script to audio
+### 4. Production: from script to audio
 
 `speech_gen_workflow` ([speech_generation.py](podcast_generation/agents/production_specialists/speech_generation.py))
 is a plain LangGraph graph rather than a director:
@@ -158,30 +207,36 @@ is a plain LangGraph graph rather than a director:
    (`record_rubric_scores`). The episode ships when the average of the five scores reaches 4; below that, the
    under-threshold dimensions and their evidence go back to the Audio Engineer as feedback. This loops until the
    average passes, or until `MAX_REVIEW_ATTEMPTS` is reached, after which the best version ships anyway.
-4. **Lessons learned** (currently unhooked): the extractor agent that distils the engineer's trace into lessons is not
-   run. After approval the workflow only cleans up the sandbox and ends.
+4. **Cleanup**: after approval the workflow kills the audio engineer's sandbox and ends.
 
-### 4. How the system learns (currently unhooked)
+### 5. Reports and infographics
 
-> Memory and self-evolution are switched off for now. The code is all still there, but no Postgres store is passed to the
-> directors or the production workflow, so nothing is saved, read back or edited. The directors no longer get the
-> prompt-editing, skill-editing or trace-saving tools, and after an approval they just end. To hook it back in, pass
-> `store=get_shared_store()` again (search for `UNHOOKED` in `podcast_generation/`), re-register the director tools,
-> and send approvals to `get_lessons_learned` again. The rest of this section describes the hooked-in behaviour.
+- **Reports** ([services/reports.py](podcast_generation/services/reports.py),
+  [report_specialists/report_writer/](podcast_generation/agents/report_specialists/report_writer/)): a background
+  agent writes a markdown document (blog post, briefing doc, study guide, or custom) from the ticked sources, in a
+  chosen format (markdown files in [report_specialists/formats/](podcast_generation/agents/report_specialists/formats/)).
+  No approval step and no citations — the report is stored as written, tidied up. Stored in the `reports` table; the
+  Studio polls the list.
+- **Infographics** ([services/infographic_creation.py](podcast_generation/services/infographic_creation.py),
+  [visual_specialists/infographic_workflow/](podcast_generation/agents/visual_specialists/infographic_workflow/)):
+  a LangGraph workflow writes a structured **brief** from the sources, turns it into a drawing prompt, generates the
+  image, and has a vision critic score it against a rubric; failing dimensions send the prompt back for revision
+  (bounded number of passes). Aspect ratio is chosen up front; the finished PNG is stored under `infographics/` in
+  the data store, with the brief, prompt and review kept alongside.
 
-- On approval, the director runs a `get_lessons_learned` step. It reads the checkpointed traces of the
-  director and each specialist and saves **book-agnostic** success and failure traces to a shared store (Postgres).
-- **Failure traces are fed back automatically.** Before a specialist is called, the director appends the stored
-  "avoid / prefer" lessons for that agent to its instructions.
-- **Success traces become skills.** `convert_to_skill("content_traces")` in `skill_converter.py` turns them into
-  Markdown skill files under `podcast_generation/skills/`. Specialists list and load these with `load_available_skills` /
-  `load_skill_content`, and the director can search them.
-- The directors can edit a specialist's `prompt.md` or rewrite a skill, but only when the user explicitly asks.
+### Cost tracking
+
+Every LangGraph run gets a `CostCallback` ([services/llm_usage.py](podcast_generation/services/llm_usage.py)) attached
+through a context hook, so every model call it makes is priced from the reply's `cost` metadata; calls whose reply
+carries no price are collected by OpenRouter generation id and looked up afterwards (the TTS stage makes one call per
+script line, so lookups run in a small thread pool). Totals are stored per notebook and shown in the app
+(`/api/notebooks/{id}/llm-usage`, the cost modal).
 
 ### State, jobs and resuming
 
 - Each tier checkpoints to its own SQLite file in `checkpoints/` (content, production, chat).
-- The web app's own records (sources, chat list, jobs, episodes) are in `app.db`.
+- The web app's own records are in `app.db`: `notebooks`, `sources`, `sessions` (chats), `jobs`, `episodes`, `reports`,
+  `infographics`, `figures`, `preferences`.
 - Generating an episode is a *job*. Its id is the LangGraph thread id of the director, and each specialist gets a
   child thread such as `<id>::expert_builder`. A job runs content, then production, pausing only at the script's human gate.
 - Human gates are LangGraph interrupts. The Studio panel shows the script and sends your decision back,
@@ -196,31 +251,45 @@ is a plain LangGraph graph rather than a director:
 ```
 podcast_generation/
   agents/
-    models.py                  which OpenRouter model each agent uses, plus Opik tracing setup
+    models.py                  which OpenRouter model each agent uses, Opik tracing, usage tracking helpers
+    qa_chat/                   the chat agent: two modes (QA / agent), citations, guardrail, grep, preference tools
     content_specialists/
-      director/                routes between the specialists (step config, review/lesson steps)
+      director/                routes between the specialists (step config, review steps)
       expert_builder_agent/
       script_planner_agent/    writes the cited plan; verified by an LLM judge
       script_drafter_agent/    writes the script; revision_loop.py + evaluator_prompts/ check it
+      formats/                 episode formats (deep_dive, critical_overview, debate, brief, custom)
       shared_tools.py          retrieve_info (vector search + rerank)
       compaction.py            the compact_context_window mechanism
       utils.py                 SQLite checkpointer, get_book_path (the slug)
-    production_specialists/    speech_generation.py (TTS graph), audio engineer, lessons-learned extractor
-  book_preprocessing/          pdf_parsing, video (yt-dlp + speech-to-text), source_meta, toc, chunking, context, embeddings, store (Chroma), digest, pipeline
+    production_specialists/    speech_generation.py (TTS graph), audio engineer, voice tools
+    visual_specialists/        diagram_creator (SVG, rendered), demo_creator (HTML in an E2B sandbox),
+                               infographic_workflow (brief -> prompt -> image -> VLM rubric loop)
+    report_specialists/        report_writer agent + formats/ (blog_post, briefing_doc, study_guide, custom)
+    distribution_specialists/  social-media writer (Canva MCP) + publisher (Buffer MCP); NOT wired into the app
+                               and gitignored — kept for later re-enablement
+  book_preprocessing/          pdf_parsing, video (yt-dlp + speech-to-text), source_meta, toc, chunking, context,
+                               embeddings, store (Chroma), digest, index_version, combined, pipeline
   settings.py                  where everything lives on disk (data/, checkpoints/, skills/...) and .env loading
+  data_store.py                local folder or Hugging Face bucket backend for data/
   media.py                     lazy ffmpeg / pydub setup
-  reranker.py                  rerank adapter used by retrieve_info
-  memory/memory_store.py       shared Postgres store for lessons-learned traces (connects on first use)
+  reranker.py                  rerank adapter used by the search tools
+  sandbox_template.py          E2B sandbox templates (Remotion demo, diagram render)
   skills/                      generated skill files, one folder per agent
-  skill_converter.py           success traces -> skill files
-  prune_checkpoints.py         deletes old checkpoint threads
-  services/                    the app's logic: sources, chat, episode generation, app database
+  prune_checkpoints.py         standalone utility: deletes checkpoint threads older than 30 days (run by hand)
+  services/                    the app's logic: notebooks, sources, chat, generation, figures, reports,
+                               infographic_creation, formats, preferences, context_usage, llm_usage, reindex, db
   api/                         FastAPI routes (/api/...) and the app that also serves the built frontend
 frontend/                      React + TypeScript UI (Vite); `npm run build` writes frontend/dist
+                               (pages: HomePage with notebooks, NotebookPage with Sources/Chat/Studio)
 tests/                         API and workflow tests (stubbed models, no network)
-data/                          per-book working files (gitignored)
+evals/                         eval harness (empty for now)
+data/                          per-source working files (gitignored)
 uploads/  app.db  checkpoints/  podcast_books_db/   runtime state (gitignored)
 ```
+
+`clustering.py` (HDBSCAN/UMAP theme clustering over chunk embeddings) and `assets/PROJECT.md` (design notes) are
+gitignored scratch files, not part of the app.
 
 Every agent folder follows the same pattern, with everything specific to the agent beside it:
 
@@ -240,6 +309,7 @@ Every agent folder follows the same pattern, with everything specific to the age
 | `book_content.md` | ingestion |
 | `book_digest.md` | the start of a generation job (not for a short video transcript) |
 | `source.json` | ingestion: what kind of source it is and whether it is indexed |
+| `episode_brief.md` | the start of a generation job, when a format or instructions were given |
 | `expert_persona.md` | Expert Profile Builder |
 | `planner_notes.md` | Script Planner (working notes) |
 | `script_plan.md` | Script Planner |
@@ -248,13 +318,15 @@ Every agent folder follows the same pattern, with everything specific to the age
 | `episodes/` | approved episodes (audio + script), one pair per generated episode |
 | `archive/` | the previous run's persona, plan and script |
 
-`data/host_persona.md` (the host, shared by every book) is a file you maintain by hand.
+Diagrams, demos and infographics live in their own folders at the data-store root (`diagrams/`, `demos/`,
+`infographics/`), not under a source. `data/host_persona.md` (the host, shared by every source) is a file you maintain
+by hand.
 
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/) (it fetches Python 3.13 if you don't have it), [Node.js](https://nodejs.org/) 20+
-(only to build the frontend), [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on your `PATH` (the file-search
-tools and the script evaluators use it), and a reachable Postgres database.
+(only to build the frontend), [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on your `PATH` (the grep tool and
+the script evaluators use it), and a reachable Postgres database.
 
 ```bash
 uv sync                                   # creates .venv from uv.lock and installs the project (editable)
@@ -272,12 +344,14 @@ different root for `.env`, `data/` and the other runtime folders.
 | Variable | Used for |
 |---|---|
 | `OPENROUTER_API_KEY` | every LLM, embedding, rerank, TTS and image call |
-| `POSTGRES_URI` | only needed if the lessons-learned store is hooked back in (see "How the system learns"); nothing reads it while that is off |
-| `MINERU_API_KEY` | PDF parsing during ingestion |
+| `MINERU_API_KEY` / `DATALAB_API_KEY` | PDF parsing during ingestion (MinerU runs on Datalab) |
+| `E2B_API_KEY` | the sandboxes that render diagrams and run demos (`E2B_TEMPLATE` / `E2B_DEMO_TEMPLATE` name the templates) |
+| `POSTGRES_URI` | the app's database connection |
 | `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_CONSOLE_LOGGING_LEVEL` | tracing (Opik is configured from the environment; the project name `podcast_generation` is set in `settings.py`) |
 | `DATA_STORE` | optional: `hf://buckets/<namespace>/<bucket>[/<prefix>]` to keep `data/` in a Hugging Face bucket instead of the local folder (see below) |
 
-The server also reads `PODCAST_HOST` / `PODCAST_PORT` (default `127.0.0.1:8000`).
+The server also reads `PODCAST_HOST` / `PODCAST_PORT` (default `127.0.0.1:8000`). `CHAT_CONTEXT_WINDOW` optionally
+overrides the chat model's context-window size.
 
 ### Keeping `data/` in a Hugging Face bucket
 
@@ -296,13 +370,18 @@ cache.
 uv run podcast-server        # then open http://127.0.0.1:8000
 ```
 
-1. **Add sources.** Click *Add sources*, drop one or more PDFs, and wait for each to finish processing (a progress
+1. **Create a notebook** on the home page and open it.
+2. **Add sources.** Click *Add sources*, drop one or more PDFs, and wait for each to finish processing (a progress
    label shows on the row). New sources are ticked automatically; untick any you don't want to discuss.
-2. **Chat.** Ask questions in the middle panel. Answers use only the ticked sources and show the passages they came
-   from. *New chat* starts another conversation; the chat menu switches between them.
-3. **Generate a podcast.** Tick exactly one source and choose *Generate podcast*. The Studio panel shows progress and
-   opens a review dialog when the script is ready: approve it, or request changes with feedback and the director will
-   rework it. After approval the audio is produced and edited, and you review that the same way.
+3. **Chat.** Ask questions in the middle panel. QA mode answers with citations; Agent mode can also grep the sources
+   and start a diagram or demo (watch the figure card appear when it finishes). *New chat* starts another
+   conversation; the chat menu switches between them.
+4. **Generate.** Tick one or more sources and pick what to make in the Studio panel:
+   - *Generate podcast* — choose an episode format (or custom) and instructions. The Studio shows progress and opens
+     a review dialog when the script is ready: approve it, or request changes with feedback and the director will
+     rework it. After approval the audio is produced and rubric-scored automatically.
+   - *Write report* — pick a report format; the markdown appears in the list when done (no approval).
+   - *Create infographic* — pick an aspect ratio; poll the list while the critic loop draws and reviews it.
 
 For development, run the API (`uv run podcast-server`) and the UI dev server (`cd frontend && npm run dev`, with
 hot reload at http://localhost:5173, proxying `/api` to the API) side by side. Run the tests with `uv run pytest`.

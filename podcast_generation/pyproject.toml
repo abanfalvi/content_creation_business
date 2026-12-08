@@ -29,8 +29,6 @@ dependencies = [
     "langchain-text-splitters==1.1.2",
     "langgraph==1.2.20",
     "langgraph-checkpoint-sqlite==3.1.1",
-    "langgraph-checkpoint-postgres==3.1.2",
-    "psycopg[binary,pool]==3.3.4",
     "mcp==1.29.0",
     "openrouter==1.3.139",
     "opik==2.3.7",
@@ -48,6 +46,9 @@ dependencies = [
     "regex==2026.11.9",  # grep_sources: a pattern a model wrote can be given up on after a timeout (`re` cannot)
     "truststore==0.10.5",  # HTTPS through the OS certificate store; injected once in podcast_generation/__init__.py
     "yt-dlp[default]>=2026.11.23",  # YouTube sources: downloads the audio that is transcribed
+    # renders SVG to PNG for the diagram creator and the chat agent
+    "resvg-py==0.5.0",
+    "html5lib>=1.1",
 ]
 
 [dependency-groups]

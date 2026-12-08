@@ -37,9 +37,16 @@ async def _lookup(model: str) -> int:
         return DEFAULT_CONTEXT_WINDOW
 
 
+IMAGE_TOKENS = 1500  # estimated tokens per picture, whatever the length of its base64 text
+
+
 def _estimate(message: BaseMessage) -> int:
-    content = message.content if isinstance(message.content, str) else json.dumps(message.content)
-    return -(-len(content) // CHARS_PER_TOKEN)
+    if isinstance(message.content, str):
+        return -(-len(message.content) // CHARS_PER_TOKEN)
+    blocks = message.content
+    pictures = [b for b in blocks if isinstance(b, dict) and b.get("type") in ("image_url", "image")]
+    rest = json.dumps([b for b in blocks if b not in pictures])
+    return -(-len(rest) // CHARS_PER_TOKEN) + IMAGE_TOKENS * len(pictures)
 
 
 def count_context_tokens(messages: Sequence[BaseMessage]) -> int:

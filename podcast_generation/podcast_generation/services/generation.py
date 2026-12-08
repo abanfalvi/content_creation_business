@@ -40,10 +40,9 @@ _ACTIVITY = {
     "call_script_drafter_agent": "Planning and drafting the script",
     "full_flexibility": "Revising from your feedback",
     "human_review": "Preparing the script for your review",
-    "get_lessons_learned": "Saving lessons from this run",
 }
 
-# The agent graphs hold a Postgres store and are built once; serialise the first build.
+# The agent graphs are built once; serialise the first build.
 _build_lock = threading.Lock()
 
 # Jobs that are building their digest right now (it takes a few minutes for a long source).

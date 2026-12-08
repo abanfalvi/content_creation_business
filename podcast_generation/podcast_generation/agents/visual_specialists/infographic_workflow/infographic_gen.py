@@ -449,7 +449,6 @@ builder.add_edge("prompt_revision", "image_generation")
 @cache
 def get_image_gen_workflow():
     """Compile the production workflow on first use, not at import time."""
-    # UNHOOKED (memory): store=get_shared_store() (lessons-learned traces)
     return track(builder.compile(checkpointer))
 
 

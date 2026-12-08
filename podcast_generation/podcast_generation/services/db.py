@@ -92,6 +92,21 @@ CREATE TABLE IF NOT EXISTS infographics (
     created_at      REAL NOT NULL,
     llm_cost        REAL NOT NULL DEFAULT 0   -- USD the model calls of this infographic have cost
 );
+CREATE TABLE IF NOT EXISTS figures (
+    id              TEXT PRIMARY KEY,
+    notebook_id     TEXT,
+    session_id      TEXT NOT NULL,
+    kind            TEXT NOT NULL, -- svg or demo
+    title           TEXT NOT NULL,
+    prompt          TEXT NOT NULL,
+    stage           TEXT NOT NULL DEFAULT '',
+    notes           TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL,
+    content         TEXT NOT NULL DEFAULT '',
+    error           TEXT NOT NULL DEFAULT '',
+    created_at      REAL NOT NULL,
+    delivered_at    REAL                      -- when the result was sent to the chat agent, NULL until then
+);
 """
 
 _PREFERENCES_SCHEMA = """
@@ -245,11 +260,13 @@ def one(sql: str, params: Iterable = ()) -> dict | None:
     return rows[0] if rows else None
 
 
-def execute(sql: str, params: Iterable = ()) -> None:
+def execute(sql: str, params: Iterable = ()) -> int:
+    """Run one statement and commit it. Returns the number of changed rows, which shows whether a conditional UPDATE won a claim."""
     with _lock:
         assert _conn is not None, "db.init() has not been called"
-        _conn.execute(sql, tuple(params))
+        changed = _conn.execute(sql, tuple(params)).rowcount
         _conn.commit()
+        return changed
 
 def execute_many(statements: list[tuple[str, Iterable]]) -> None:
     """Run several statements as one unit: all are saved, or none are."""

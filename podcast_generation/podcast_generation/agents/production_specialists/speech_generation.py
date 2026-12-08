@@ -7,10 +7,8 @@ import time
 from functools import cache
 import base64
 from pathlib import Path
-from typing import Dict
 
 from langchain_core.messages import HumanMessage
-from langgraph.store.base import BaseStore
 from langchain_core.runnables import RunnableConfig
 
 from podcast_generation.media import get_audio_segment
@@ -22,8 +20,6 @@ from .state import VoiceWorkflowState
 from .audio_engineer_agent.state import RubricScores, RUBRIC_DIMENSIONS
 from .audio_engineer_agent.agent import audio_engineer_agent
 from .audio_engineer_agent.tools import kill_sandbox
-from .lessons_learned_extractor.tools import LessonsLearnedExtracterAgentTools
-from .lessons_learned_extractor.agent import build_lessons_learned_extractor_agent, build_extraction_request
 from ..models import track
 from .utils import checkpointer
 from ..content_specialists.utils import get_book_path
@@ -122,7 +118,7 @@ def build_episode(script_path: str, voice_map: dict[str, str], output_path: str)
         shutil.rmtree(clips, ignore_errors=True)
     return output_path
 
-def call_audio_engineer_agent(audio_path: str, script: str, thread_id: str, undesired_steps: Dict[str, str] | None, user_feedback: str = "") -> tuple[str, RubricScores]:
+def call_audio_engineer_agent(audio_path: str, script: str, thread_id: str, user_feedback: str = "") -> tuple[str, RubricScores]:
     with open(project_path(audio_path), "rb") as f:
         audio_b64 = base64.b64encode(f.read()).decode()
 
@@ -130,8 +126,6 @@ def call_audio_engineer_agent(audio_path: str, script: str, thread_id: str, unde
         script_text = f.read()
 
     model_instruction = f"Analyse this audio clip of a podcast episodes and make sure it has a smooth and natural flow. The following script was used:\n{script_text}"
-    if undesired_steps:
-        model_instruction += f"\n\n Previously there might have been steps, which did not lead to the most desired or optimal solution, make sure to take them into account:\n {undesired_steps}"
     if user_feedback:
         model_instruction += f"\n\n The episode did not pass the rubric (average score below {PASS_AVERAGE_SCORE}). Review the audio while taking into account the feedback from the last assessment: \n {user_feedback}"
 
@@ -162,14 +156,12 @@ def generate_podcast_audio_node(state: VoiceWorkflowState) -> dict:
         )
     return {"audio_result": path}
 
-def call_audio_engineer_agent_node(state: VoiceWorkflowState, *, store: BaseStore | None, config: RunnableConfig) -> dict:
+def call_audio_engineer_agent_node(state: VoiceWorkflowState, *, config: RunnableConfig) -> dict:
     audio_engineer_thread_id = f"{config['configurable']['thread_id']}:audio_engineer"
     _, rubric_scores = call_audio_engineer_agent(
-        audio_path=state["audio_result"], 
-        script=state["script"], 
-        thread_id=audio_engineer_thread_id, 
-        # Memory is unhooked: store is None unless the workflow is compiled with a store again.
-        undesired_steps=store.search(("production_traces",), filter={"type": "failure"}) if store else None,
+        audio_path=state["audio_result"],
+        script=state["script"],
+        thread_id=audio_engineer_thread_id,
         user_feedback=state["feedback"]
     )
     return {
@@ -178,7 +170,8 @@ def call_audio_engineer_agent_node(state: VoiceWorkflowState, *, store: BaseStor
         **evaluate_rubric(rubric_scores, state.get("review_attempts", 0)),
     }
 
-def lessons_learned_node(state: VoiceWorkflowState, *, store: BaseStore | None, config: RunnableConfig) -> dict:
+def cleanup_node(state: VoiceWorkflowState, *, config: RunnableConfig) -> dict:
+    """After an approved episode, kill the audio engineer's sandbox, then end the run."""
     audio_engineer_thread_id = f"{config['configurable']['thread_id']}:audio_engineer"
 
     try:
@@ -190,34 +183,24 @@ def lessons_learned_node(state: VoiceWorkflowState, *, store: BaseStore | None, 
     except Exception as error:
         log.warning("The sandbox could not be killed, reason: %s", error)
 
-    # Self-evolution is unhooked: without a store only the sandbox cleanup above runs.
-    if store is None:
-        return {}
-
-    ll_extracter_agent = build_lessons_learned_extractor_agent(store)
-
-    traces = LessonsLearnedExtracterAgentTools.extract_learnable_traces(thread_id=audio_engineer_thread_id, agent=audio_engineer_agent)
-    result = ll_extracter_agent.invoke({"messages": [("user", build_extraction_request(traces))]})
-
-    return {"lessons_learned": result["messages"][-1].content}
+    return {}
 
 builder = StateGraph(VoiceWorkflowState)
 builder.add_node("generate_podcast_audio", generate_podcast_audio_node)
 builder.add_node("call_audio_engineer_agent", call_audio_engineer_agent_node)
-builder.add_node("lessons_learned_path", lessons_learned_node)
+builder.add_node("cleanup", cleanup_node)
 
 builder.add_edge(START, "generate_podcast_audio")
 builder.add_edge("generate_podcast_audio", "call_audio_engineer_agent")
 builder.add_conditional_edges(
     "call_audio_engineer_agent",
-    lambda state: "lessons_learned_path" if state["status"] == "approved" else "call_audio_engineer_agent",
+    lambda state: "cleanup" if state["status"] == "approved" else "call_audio_engineer_agent",
 )
-builder.add_edge("lessons_learned_path", END)
+builder.add_edge("cleanup", END)
 
 @cache
 def get_speech_gen_workflow():
     """Compile the production workflow on first use, not at import time."""
-    # UNHOOKED (memory): store=get_shared_store() (lessons-learned traces)
     return track(builder.compile(checkpointer))
 
 

@@ -119,20 +119,17 @@ TRANSCRIPTION_MODEL = "x-ai/grok-stt-2.0"
 REPORT_WRITER_MODEL = "minimax/minimax-m3.1-flash"
 
 # Chat (question answering over the selected sources)
-CHAT_MODEL = "baidu/ernie-5.5-flash-preview:free"
+CHAT_MODEL = "recursive/flint-v1.1:free"
 FALLBACK_MODEL = "z-ai/glm-5.3-flash"
+
+DIAGRAM_CREATOR_MODEL = "thinkingmachines/inkling-2-mini"
+DEMO_CREATOR_MODEL = "thinkingmachines/inkling-2-mini"
 
 # One-shot call that names a chat after its first message
 CHAT_TITLE_MODEL = "z-ai/glm-5.3-flash"
 
 # Compressor Model
 COMPRESSOR_MODEL = "inclusionai/ling-3.1-flash"
-
-# Lessons Learned Extractor Model
-LL_EXTRACTOR_AGENT = "deepseek/deepseek-v4-flash-0731"
-
-# Successful traces to skill converter model
-SKILL_CONVERTER_MODEL = "tencent/hy4-flash"
 
 # Decision model used
 DECISION_JUDGE = "respan/span-02"

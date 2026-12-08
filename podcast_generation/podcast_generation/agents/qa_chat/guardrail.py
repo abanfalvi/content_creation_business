@@ -1,16 +1,3 @@
-"""Grounding guardrail for the QA chat agent: after each answer, a decision model checks it.
-
-`check_grounding` is an `after_agent` middleware. Once the agent has produced its final
-answer, it asks the decision model (DECISION_JUDGE, via the OpenRouter decisions API) whether
-the answer is truly grounded in the findings: the passages the agent retrieved, which live in
-the search tools' message artifacts and are cited in the answer as [[ref]] markers. The judge
-runs even when nothing was retrieved, so an answer that invents source content without any
-tool call is caught too; an answer that makes no claims about the sources at all (small talk)
-is grounded per the criteria. When the judge says no, the middleware removes the rejected
-answer and sends the turn back to the model with feedback, up to MAX_GROUNDING_ATTEMPTS times
-per turn. A judge outage fails open: the answer stands.
-"""
-
 import logging
 import os
 from typing import Any
@@ -19,6 +6,7 @@ log = logging.getLogger(__name__)
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import after_agent
+from langgraph.config import get_config
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
 from langgraph.runtime import Runtime
 from openrouter import OpenRouter
@@ -30,7 +18,7 @@ from ..models import DECISION_JUDGE, set_span_details, track_call
 
 MAX_GROUNDING_ATTEMPTS = 3   # send-backs per turn; afterwards the last answer is accepted as-is
 GROUNDED_THRESHOLD = 0.6     # P(grounded) the judge must return for the answer to stand
-MAX_JUDGE_CHARS = 60_000     # cap on the findings the judge is shown
+MAX_JUDGE_CHARS = 80_000     # cap on the findings the judge is shown
 MAX_ANSWER_CHARS = 20_000    # cap on the answer (and the question) the judge is shown
 EXCERPT_CHARS = 1_500        # how much of a rejected answer the feedback quotes back
 
@@ -56,12 +44,18 @@ def _findings(messages: list) -> list[dict]:
 
 
 def _render_findings(hits: list[dict]) -> str:
-    parts = []
-    for h in hits:
+    """The findings as the judge reads them, oldest first. Over MAX_JUDGE_CHARS, the oldest passages are left out."""
+    parts: list[str] = []
+    size = 0
+    for h in reversed(hits):  # newest first, so the newest are the ones that fit
         label = str(h.get("title", "")) + (f" — {h['chapter']}" if h.get("chapter") else "") \
             + (" (summary)" if h.get("kind") == "summary" else "")
-        parts.append(f"[[{h['ref']}]] {label}\n{h.get('text', '')}")
-    return "\n\n".join(parts)
+        part = f"[[{h['ref']}]] {label}\n{h.get('text', '')}"
+        if parts and size + len(part) > MAX_JUDGE_CHARS:
+            break
+        parts.append(part)
+        size += len(part) + 2  # the blank line between passages
+    return "\n\n".join(reversed(parts))[:MAX_JUDGE_CHARS]  # cuts only a newest passage that is too long by itself
 
 
 def _last_answer(messages: list) -> AIMessage | None:
@@ -100,7 +94,10 @@ GROUNDED_CRITERIA = (
     "cover are left out, or plainly marked as not covered by the sources or as the assistant's own "
     "inference. Positions of different sources are attributed to their own source, not blended. An answer "
     "that makes no claims about the sources at all (small talk, an acknowledgement, a saved-preference "
-    "confirmation, a clarifying question) is grounded."
+    "confirmation, a clarifying question) is grounded. Statements that a diagram or demo is being made, is "
+    "ready or could not be made, how it is laid out, or what can be clicked or changed in it are not claims "
+    "about the sources: ignore them. A claim about the subject itself is judged against the findings, even "
+    "when worded as \"the diagram shows that...\"."
 )
 
 UNGROUNDED_CRITERIA = (
@@ -117,7 +114,7 @@ NO_FINDINGS_NOTE = "(No passages were retrieved in this conversation: the assist
 GROUNDED_QUESTION: DecisionsNoulQuestionTypedDict = {
     "type": "noul",
     "instructions": (
-        "Is the assistant's answer to the user's question fully grounded in the retrieved findings below? "
+        "Is the assistant's answer fully grounded in the retrieved findings below? "
         "Each finding starts with the [[ref]] marker the answer cites it by. Judge only the answer against "
         "the findings: no outside knowledge counts as support."
     ),
@@ -174,6 +171,14 @@ def _feedback(noul: float, rejected: str, *, retrieved: bool) -> str:
     )
 
 
+def _presents_a_figure() -> bool:
+    """Whether this run is the turn that tells the user about a finished figure. ChatEngine.stream_figure sets the flag."""
+    try:
+        return bool((get_config().get("configurable") or {}).get("figure_delivery"))
+    except RuntimeError:  # called outside a graph run
+        return False
+
+
 @after_agent(can_jump_to=["model"])
 def check_grounding(state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
     """Accept the answer when the decision model says it is grounded; otherwise send it back to the model."""
@@ -186,10 +191,11 @@ def check_grounding(state: AgentState, runtime: Runtime) -> dict[str, Any] | Non
         return None  # out of retries: ship the last answer
     findings = _findings(messages)
     judged = {
-        "question": _last_question(messages)[:MAX_ANSWER_CHARS],
         "answer": str(answer.content)[:MAX_ANSWER_CHARS],
-        "findings": (_render_findings(findings) if findings else NO_FINDINGS_NOTE)[:MAX_JUDGE_CHARS],
+        "findings": _render_findings(findings) if findings else NO_FINDINGS_NOTE,
     }
+    if not _presents_a_figure():  # there the turn starts with the app's message and its picture, not with a question
+        judged["question"] = _last_question(messages)[:MAX_ANSWER_CHARS]
     noul = _grounded_probability(judged)
     if noul is None or noul >= GROUNDED_THRESHOLD:
         return None

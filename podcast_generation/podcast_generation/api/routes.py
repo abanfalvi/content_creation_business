@@ -3,14 +3,15 @@ import json
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from podcast_generation import data_store
-from podcast_generation.services import chat, formats, generation, llm_usage, notebooks, preferences, sources, reports, infographic_creation
+from podcast_generation.agents.visual_specialists.demo_creator.demo_launch_script import DEMO_POLICY
+from podcast_generation.services import chat, figures, formats, generation, llm_usage, notebooks, preferences, sources, reports, infographic_creation
 
 router = APIRouter(prefix="/api")
 
@@ -136,6 +137,7 @@ def delete_source(slug: str):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     source_slugs: list[str] = []
+    mode: Literal["qa", "agent"] = "agent"  # qa searches and answers. agent can also grep the sources and draw diagrams.
 
 
 def _engine(request: Request) -> chat.ChatEngine:
@@ -202,7 +204,62 @@ async def send_message(session_id: str, body: ChatRequest, request: Request):
     engine = _engine(request)  # a fresh chat is named when the turn ends, from the question and the agent's answer
 
     async def events():
-        async for event in engine.stream(session_id, body.message, [ready[s] for s in slugs], session["notebook_id"], unindexed):
+        async for event in engine.stream(session_id, body.message, [ready[s] for s in slugs], session["notebook_id"], unindexed, body.mode):
+            yield f"data: {json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+
+# --- figures ----------------------------------------------------------------------------------
+
+class DeliverRequest(BaseModel):
+    source_slugs: list[str] = []
+
+
+@router.get("/chat/sessions/{session_id}/figures")
+def session_figures(session_id: str):
+    """The chat's figures and their progress. The chat panel polls this and starts the delivery of a finished one."""
+    if chat.get_session(session_id) is None:
+        raise HTTPException(404, "No such chat.")
+    return [figures.public(f) for f in figures.list_figures(session_id)]
+
+
+@router.get("/figures/{figure_id}/file")
+def figure_file(figure_id: str):
+    figure = figures.require_figure(figure_id)
+    if figure["status"] != "done" or not figure["content"]:
+        raise HTTPException(404, "This figure has no file.")
+    try:
+        data = data_store.read_bytes(figure["content"])
+    except OSError:
+        raise HTTPException(404, "This figure has no file.")
+    if figure["kind"] == figures.KIND_DEMO:
+        # A demo is generated code that must run. The policy gives it an origin of its own, so it cannot reach the app or
+        # the network, in the chat's frame and when opened in a tab.
+        media_type, policy = "text/html; charset=utf-8", DEMO_POLICY
+    else:
+        # An SVG opened on its own could run script, so this policy sandboxes it. In an <img> it never runs script.
+        media_type, policy = "image/svg+xml", "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    return Response(data, media_type=media_type, headers={"Content-Security-Policy": policy, "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/chat/sessions/{session_id}/figures/{figure_id}/deliver")
+async def deliver_figure(session_id: str, figure_id: str, body: DeliverRequest, request: Request):
+    """Send a finished figure to the chat agent, which tells the user about it. Streams that turn like a message turn.
+    A second delivery of the same figure does nothing."""
+    session = chat.get_session(session_id)
+    figure = figures.get_figure(figure_id)
+    if session is None or figure is None or figure["session_id"] != session_id:
+        raise HTTPException(404, "No such figure in this chat.")
+    ready = {s["slug"]: s for s in sources.list_sources(session["notebook_id"]) if s["status"] == "ready"}
+    slugs = [s for s in body.source_slugs if s in ready]  # no selected source is fine, because the agent only describes the picture
+    unindexed = [s for s in slugs if not ready[s]["indexed"]]
+    engine = _engine(request)
+
+    async def events():
+        async for event in engine.stream_figure(session_id, figure_id, [ready[s] for s in slugs], session["notebook_id"], unindexed):
             yield f"data: {json.dumps(event)}\n\n"
 
     return StreamingResponse(

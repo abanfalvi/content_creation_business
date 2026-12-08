@@ -13,5 +13,4 @@ class VoiceWorkflowState(TypedDict):
     rubric_scores: RubricScores
     status: Literal["approved", "needs_revision"]
     feedback: Optional[str]
-    lessons_learned: str
     review_attempts: NotRequired[int]

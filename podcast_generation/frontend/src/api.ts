@@ -54,10 +54,26 @@ export interface Citation {
   text: string
 }
 
+/** A diagram drawn in the background. `url` is set once it is done. `delivered` is true once the chat agent has told the user. */
+export interface Figure {
+  id: string
+  kind: 'svg' | 'html'
+  title: string
+  status: 'running' | 'done' | 'failed'
+  stage: string
+  error: string
+  delivered: boolean
+  url: string | null
+}
+
+/** In QA mode the chat agent searches the sources and answers. In Agent mode it can also grep them and draw diagrams. */
+export type ChatMode = 'qa' | 'agent'
+
 export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   sources?: Citation[]
+  figures?: Figure[]
   error?: boolean
 }
 
@@ -210,6 +226,7 @@ export type ChatEvent =
   | { type: 'status'; text: string }
   | { type: 'token'; text: string }
   | { type: 'sources'; sources: Citation[] }
+  | { type: 'figure'; figure: Figure }
   | ({ type: 'context' } & ContextUsage)
   | { type: 'done' }
   | { type: 'error'; message: string }
@@ -277,6 +294,7 @@ export const api = {
   deletePreference: (id: string) => request<void>(`/preferences/${id}`, { method: 'DELETE' }),
   llmUsage: (notebookId: string) => request<LlmUsage>(`/notebooks/${notebookId}/llm-usage`),
   contextUsage: (id: string) => request<ContextUsage>(`/chat/sessions/${id}/context`),
+  figures: (id: string) => request<Figure[]>(`/chat/sessions/${id}/figures`),
 
   formats: () => request<FormatInfo[]>('/formats'),
   // One slug makes an episode from that source; several make one combined episode from all of them.
@@ -320,14 +338,28 @@ export const api = {
 }
 
 /** Ask a question and receive the answer as it is written (server-sent events over a POST). */
-export async function streamChat(
+export const streamChat = (
   sessionId: string,
   message: string,
   sourceSlugs: string[],
+  mode: ChatMode,
   onEvent: (event: ChatEvent) => void,
   signal: AbortSignal,
-): Promise<void> {
-  const res = await fetch(`/api/chat/sessions/${sessionId}/messages`, { ...json({ message, source_slugs: sourceSlugs }), signal })
+): Promise<void> =>
+  streamEvents(`/chat/sessions/${sessionId}/messages`, { message, source_slugs: sourceSlugs, mode }, onEvent, signal)
+
+/** Send a finished figure to the chat agent and stream the turn in which it tells the user. A figure event comes first, then the usual ones. */
+export const streamFigure = (
+  sessionId: string,
+  figureId: string,
+  sourceSlugs: string[],
+  onEvent: (event: ChatEvent) => void,
+  signal: AbortSignal,
+): Promise<void> =>
+  streamEvents(`/chat/sessions/${sessionId}/figures/${figureId}/deliver`, { source_slugs: sourceSlugs }, onEvent, signal)
+
+async function streamEvents(path: string, body: unknown, onEvent: (event: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch(`/api${path}`, { ...json(body), signal })
   if (!res.ok || !res.body) throw await failure(res)
 
   const reader = res.body.getReader()

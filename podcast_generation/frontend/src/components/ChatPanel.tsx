@@ -1,10 +1,12 @@
-import { ArrowUp, BookOpen, ChevronDown, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowUp, BookOpen, ChevronDown, Loader2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, streamChat, type ChatMessage, type Citation, type ContextUsage, type Session } from '../api'
-import { usePersistentState } from '../hooks'
+import { api, streamChat, streamFigure, type ChatEvent, type ChatMessage, type ChatMode, type Citation, type ContextUsage, type Figure, type Session } from '../api'
+import { POLL_FAST, POLL_IDLE, usePersistentState, usePolling } from '../hooks'
 import CitedAnswer from './CitedAnswer'
 import ContextRing from './ContextRing'
+import FigureCard from './FigureCard'
 import MessageModal from './MessageModal'
+import ModeSelect from './ModeSelect'
 import TitleInput from './TitleInput'
 
 interface Props {
@@ -32,6 +34,7 @@ export default function ChatPanel({ notebookId, selectedSlugs }: Props) {
   const [status, setStatus] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [usage, setUsage] = useState<ContextUsage | null>(null)
+  const [mode, setMode] = usePersistentState<ChatMode>(`${notebookId}:chatMode`, 'qa')
 
   const abortRef = useRef<AbortController | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -42,6 +45,22 @@ export default function ChatPanel({ notebookId, selectedSlugs }: Props) {
 
   const noSources = selectedSlugs.length === 0
   const active = sessions.find((s) => s.id === activeId)
+
+  const woken = useRef(new Set<string>()) // figures this page has already tried to deliver, so a failed delivery is not retried in a loop
+
+  // The chat's figures. Polls fast while one is being made or waits for delivery.
+  // The data carries its chat id, so a late response for the previous chat is ignored.
+  const figurePoll = usePolling<{ sessionId: string | null; list: Figure[] }>(
+    async () => ({ sessionId: activeId, list: activeId ? await api.figures(activeId) : [] }),
+    (d) => (d.list.some((f) => f.status === 'running' || (!f.delivered && !woken.current.has(f.id))) ? POLL_FAST : POLL_IDLE),
+    { sessionId: null, list: [] },
+  )
+  const refreshFigures = figurePoll.refresh
+  useEffect(() => {
+    void refreshFigures() // fetch the new chat's figures now, without waiting for the next poll
+  }, [activeId, refreshFigures])
+  const figures = figurePoll.data.sessionId === activeId ? figurePoll.data.list : []
+  const drawing = figures.filter((f) => f.status === 'running')
 
   const loadUsage = useCallback(async (id: string) => {
     usageFor.current = id
@@ -162,6 +181,39 @@ export default function ChatPanel({ notebookId, selectedSlugs }: Props) {
   const patchLast = (fn: (m: ChatMessage) => ChatMessage) =>
     setMessages((list) => (list.length ? [...list.slice(0, -1), fn(list[list.length - 1])] : list))
 
+  /** Stream one assistant turn into the last message. `start` opens the stream, for a question or a figure delivery. */
+  async function runTurn(sessionId: string, start: (onEvent: (event: ChatEvent) => void, signal: AbortSignal) => Promise<void>) {
+    stickRef.current = true
+    setStreaming(true)
+    setStatus('Thinking…')
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    try {
+      await start((event) => {
+        if (event.type === 'status') setStatus(event.text)
+        else if (event.type === 'token') {
+          setStatus('')
+          patchLast((m) => ({ ...m, text: m.text + event.text }))
+        } else if (event.type === 'sources') patchLast((m) => ({ ...m, sources: mergeSources(m.sources, event.sources) }))
+        else if (event.type === 'figure') patchLast((m) => ({ ...m, figures: [...(m.figures ?? []), event.figure] }))
+        else if (event.type === 'context') {
+          if (usageFor.current === sessionId) setUsage({ used: event.used, window: event.window })
+        } else if (event.type === 'error') patchLast((m) => ({ ...m, text: event.message, error: true }))
+      }, controller.signal)
+    } catch (e) {
+      if (!controller.signal.aborted) patchLast((m) => ({ ...m, text: e instanceof Error ? e.message : 'Something went wrong.', error: true }))
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        setStreaming(false)
+        setStatus('')
+      }
+      void loadSessions() // the first message names the chat
+      void figurePoll.refresh() // the answer may have started a figure
+    }
+  }
+
   async function send(text = input) {
     text = text.trim()
     if (!text || streaming || noSources) return
@@ -181,35 +233,27 @@ export default function ChatPanel({ notebookId, selectedSlugs }: Props) {
     }
 
     setInput('')
-    stickRef.current = true
     setMessages((list) => [...list, { role: 'user', text }, { role: 'assistant', text: '' }])
-    setStreaming(true)
-    setStatus('Thinking…')
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    try {
-      await streamChat(sessionId, text, selectedSlugs, (event) => {
-        if (event.type === 'status') setStatus(event.text)
-        else if (event.type === 'token') {
-          setStatus('')
-          patchLast((m) => ({ ...m, text: m.text + event.text }))
-        } else if (event.type === 'sources') patchLast((m) => ({ ...m, sources: mergeSources(m.sources, event.sources) }))
-        else if (event.type === 'context') {
-          if (usageFor.current === sessionId) setUsage({ used: event.used, window: event.window })
-        } else if (event.type === 'error') patchLast((m) => ({ ...m, text: event.message, error: true }))
-      }, controller.signal)
-    } catch (e) {
-      if (!controller.signal.aborted) patchLast((m) => ({ ...m, text: e instanceof Error ? e.message : 'Something went wrong.', error: true }))
-    } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null
-        setStreaming(false)
-        setStatus('')
-      }
-      void loadSessions() // the first message names the chat
-    }
+    const id = sessionId
+    await runTurn(id, (onEvent, signal) => streamChat(id, text, selectedSlugs, mode, onEvent, signal))
   }
+
+  /** Deliver a finished figure to the chat agent, which then tells the user about it. The user does not type anything. */
+  async function deliver(sessionId: string, figure: Figure) {
+    setMessages((list) => [...list, { role: 'assistant', text: '' }])
+    await runTurn(sessionId, (onEvent, signal) => streamFigure(sessionId, figure.id, selectedSlugs, onEvent, signal))
+    // If another tab delivered it first, nothing came back, so remove the empty bubble.
+    setMessages((list) => (list.length && !list[list.length - 1].text && !list[list.length - 1].figures?.length ? list.slice(0, -1) : list))
+  }
+
+  useEffect(() => {
+    if (streaming || !activeId || figurePoll.data.sessionId !== activeId) return
+    const next = figures.find((f) => f.status !== 'running' && !f.delivered && !woken.current.has(f.id))
+    if (!next) return
+    woken.current.add(next.id)
+    void deliver(activeId, next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [figurePoll.data, streaming, activeId])
 
   return (
     <main className="panel chat" aria-label="Chat">
@@ -282,6 +326,7 @@ export default function ChatPanel({ notebookId, selectedSlugs }: Props) {
               <div key={i} className="msg user"><p>{m.text}</p></div>
             ) : (
               <div key={i} className={`msg assistant${m.error ? ' error' : ''}`}>
+                {m.figures?.map((f) => <FigureCard key={f.id} figure={f} />)}
                 {m.text ? (
                   m.error ? <p>{m.text}</p> : <CitedAnswer text={m.text} sources={m.sources} streaming={last && streaming} />
                 ) : (
@@ -293,6 +338,16 @@ export default function ChatPanel({ notebookId, selectedSlugs }: Props) {
           })
         )}
       </div>
+
+      {drawing.length > 0 && (
+        <p className="figure-working" role="status">
+          <Loader2 size={16} className="spin" />
+          <span>
+            {drawing[0].kind === 'html' ? 'Building' : 'Drawing'} "{drawing[0].title}"{drawing[0].stage ? ` · ${drawing[0].stage}` : ''}
+            {drawing.length > 1 ? ` (+${drawing.length - 1} more)` : ''}
+          </span>
+        </p>
+      )}
 
       <form className="composer" onSubmit={(e) => { e.preventDefault(); void send() }}>
         <textarea
@@ -311,6 +366,7 @@ export default function ChatPanel({ notebookId, selectedSlugs }: Props) {
           }}
         />
         <div className="composer-bar">
+          <ModeSelect mode={mode} onChange={setMode} />
           {usage && <ContextRing usage={usage} />}
           <span className="source-count">{selectedSlugs.length} {selectedSlugs.length === 1 ? 'source' : 'sources'}</span>
           <button type="submit" className="send" aria-label="Send" disabled={streaming || noSources || !input.trim()}>

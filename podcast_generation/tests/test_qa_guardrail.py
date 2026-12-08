@@ -48,6 +48,17 @@ def test_render_findings_marks_each_passage_with_its_ref_and_summary_kind():
     assert "[[a-2s]] Book — Ch 1 (summary)\nrecap" in text
 
 
+def test_render_findings_leaves_out_the_oldest_passages_when_over_the_limit(monkeypatch):
+    monkeypatch.setattr(guardrail, "MAX_JUDGE_CHARS", 250)
+    text = _render_findings([hit(r, "x" * 80) for r in ("old", "middle", "new")])  # about 100 characters each
+    assert "[[old]]" not in text
+    assert text.index("[[middle]]") < text.index("[[new]]")
+    assert len(text) <= 250
+
+    alone = _render_findings([hit("old"), hit("huge", "x" * 500)])  # the newest is kept, cut to the limit
+    assert alone.startswith("[[huge]]") and len(alone) == 250
+
+
 def test_last_answer_is_the_last_ai_message_that_is_not_a_tool_call():
     messages = [HumanMessage("q"), AIMessage("", tool_calls=[{"name": "t", "args": {}, "id": "1"}]),
                 tool_msg("r1"), AIMessage("the answer")]

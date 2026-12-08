@@ -4,7 +4,7 @@ from langchain_core.messages import ToolMessage
 
 from podcast_generation.agents.qa_chat import grep as g
 from podcast_generation.agents.qa_chat import tools
-from podcast_generation.agents.qa_chat.agent import all_tools
+from podcast_generation.agents.qa_chat.agent import AGENT_TOOLS
 from podcast_generation.agents.qa_chat.tools import QAChatAgentTools, _grep, _seen_keys
 from podcast_generation.services import chat
 
@@ -155,5 +155,5 @@ def test_a_source_whose_text_is_gone_is_named_not_fatal(books, monkeypatch):
 
 
 def test_the_tool_is_offered_without_its_runtime_argument():
-    assert QAChatAgentTools.grep_sources in all_tools
+    assert QAChatAgentTools.grep_sources in AGENT_TOOLS
     assert set(QAChatAgentTools.grep_sources.args) == {"pattern", "is_regex", "ignore_case", "context_lines", "page"}

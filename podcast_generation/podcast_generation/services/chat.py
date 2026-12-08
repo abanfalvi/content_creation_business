@@ -8,14 +8,14 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_openrouter import ChatOpenRouter
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from podcast_generation.agents.qa_chat.agent import build_qa_chat_agent
+from podcast_generation.agents.qa_chat.agent import build_qa_chat_agent, build_qa_chat_model
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_model as build_chat_model
 from podcast_generation.agents.qa_chat.guardrail import is_feedback
 from podcast_generation.agents.qa_chat.tools import slug_for_model
-from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL, track_call
+from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL, FALLBACK_MODEL, track_call
 from podcast_generation.settings import checkpoint_db
 
-from . import db, llm_usage, notebooks
+from . import db, figures, llm_usage, notebooks
 from .context_usage import context_window, count_context_tokens
 from . import preferences
 
@@ -34,9 +34,14 @@ _TITLE_PROMPT = (
 )
 
 
+def build_vision_model() -> ChatOpenRouter:
+    """The model for the turn that delivers a figure, because the chat model does not accept images."""
+    return build_qa_chat_model(FALLBACK_MODEL)
+
+
 def build_title_model() -> ChatOpenRouter:
     """The cheap one-shot model that names a chat after its first message."""
-    return ChatOpenRouter(model=CHAT_TITLE_MODEL, temperature=0.2, max_tokens=32, timeout=15_000)
+    return ChatOpenRouter(model=CHAT_TITLE_MODEL, temperature=0.2, max_tokens=1024, timeout=15_000)
 
 
 def clean_title(text: str, max_words: int = 8) -> str:
@@ -109,6 +114,7 @@ class ChatEngine:
     def __init__(self) -> None:
         self._stack = AsyncExitStack()
         self._lock = asyncio.Lock()
+        self._turn_locks: dict[str, asyncio.Lock] = {}  # one turn at a time per chat, so a user turn and a figure turn never overlap
         self._saver: AsyncSqliteSaver | None = None
         self._agent = None
 
@@ -119,15 +125,19 @@ class ChatEngine:
                     AsyncSqliteSaver.from_conn_string(str(checkpoint_db("chat")))
                 )
                 await self._saver.setup()  # the tables are otherwise only created by the first checkpoint write
-                self._agent = build_qa_chat_agent(build_chat_model(), self._saver)
+                self._agent = build_qa_chat_agent(build_chat_model(), self._saver, build_vision_model())
         return self._agent
 
     async def aclose(self) -> None:
         await self._stack.aclose()
         self._agent = self._saver = None
 
+    def _turn_lock(self, session_id: str) -> asyncio.Lock:
+        return self._turn_locks.setdefault(session_id, asyncio.Lock())
+
     async def stream(
         self, session_id: str, message: str, selected_sources: Sequence[dict], notebook_id, unindexed_slugs: Sequence[str] = (),
+        mode: str = "agent",
     ) -> AsyncIterator[dict]:
         """Run one turn and yield UI events: status / token / sources / context / done / error.
 
@@ -136,20 +146,54 @@ class ChatEngine:
         status ("Searching your sources…") streams live during the turn.
 
         `selected_sources` are the ready source rows (slug, title, kind) the user has selected; `unindexed_slugs`
-        are the subset with no search index (short transcripts), which the agent reads whole."""
-        cost = llm_usage.CostCallback()  # every model call of the turn: the agent, the guardrail and its retries, the chat's name
-        with llm_usage.charging(cost):
+        are the subset with no search index (short transcripts), which the agent reads whole. `mode` is "qa", where
+        the agent searches and answers, or "agent", where it can also grep the sources and start figures."""
+        async with self._turn_lock(session_id):
+            cost = llm_usage.CostCallback()  # every model call of the turn: the agent, the guardrail and its retries, the chat's name
+            with llm_usage.charging(cost):
+                try:
+                    async for event in self._turn(session_id, HumanMessage(message), selected_sources, notebook_id, unindexed_slugs, cost, name_from=message, mode=mode):
+                        yield event
+                finally:  # a failed or abandoned turn has cost money too; nothing to add if the turn already recorded its cost
+                    llm_usage.store("sessions", session_id, cost)
+
+    async def stream_figure(
+        self, session_id: str, figure_id: str, selected_sources: Sequence[dict], notebook_id, unindexed_slugs: Sequence[str] = (),
+    ) -> AsyncIterator[dict]:
+        """Send a finished or failed figure to the agent and stream the turn in which it tells the user. A `figure` event with
+        the card comes first, then the usual events. Only `done` comes back if the figure is still being drawn or was
+        already delivered, for example by another tab. The browser calls this when it sees a figure finish, so the user
+        does not have to write anything."""
+        async with self._turn_lock(session_id):
+            # claim and release run without await: a disconnect cancels the request, and an await could then lose either one
+            figure = figures.claim_delivery(figure_id)
+            if figure is None:
+                yield {"type": "done"}
+                return
+            delivered = False
             try:
-                async for event in self._turn(session_id, message, selected_sources, notebook_id, unindexed_slugs, cost):
-                    yield event
-            finally:  # a failed or abandoned turn has cost money too; nothing to add if the turn already recorded its cost
-                llm_usage.store("sessions", session_id, cost)
+                message = await asyncio.to_thread(figures.delivery_message, figure)  # renders the picture
+                yield {"type": "figure", "figure": figures.public(figure)}
+                cost = llm_usage.CostCallback()
+                with llm_usage.charging(cost):
+                    try:
+                        async for event in self._turn(
+                            session_id, message, selected_sources, notebook_id, unindexed_slugs, cost, name_from=None, figure_delivery=True,
+                        ):
+                            delivered = delivered or event["type"] == "done"
+                            yield event
+                    finally:
+                        llm_usage.store("sessions", session_id, cost)
+            finally:
+                if not delivered:  # the turn failed or the client left, so allow another delivery
+                    figures.release_delivery(figure_id)
 
     async def _turn(
-        self, session_id: str, message: str, selected_sources: Sequence[dict], notebook_id, unindexed_slugs: Sequence[str],
-        cost: llm_usage.CostCallback,
+        self, session_id: str, message: HumanMessage, selected_sources: Sequence[dict], notebook_id, unindexed_slugs: Sequence[str],
+        cost: llm_usage.CostCallback, *, name_from: str | None, figure_delivery: bool = False, mode: str = "agent",
     ) -> AsyncIterator[dict]:
-        """`stream` without the cost bookkeeping around it."""
+        """`stream` without the cost bookkeeping around it. `name_from` is the user message used to name a new chat. It is
+        None for a turn that is not a question, which never names the chat."""
         config = {"configurable": {
             "thread_id": _thread(session_id),
             "source_slugs": [s["slug"] for s in selected_sources],
@@ -157,7 +201,10 @@ class ChatEngine:
             "source_note": source_note(selected_sources, unindexed_slugs),
             "notebook_id": notebook_id,
             "session_id": session_id,
-            "preference_note": preferences.render_note(notebook_id)
+            "preference_note": preferences.render_note(notebook_id),
+            "mode": mode,
+            "figure_note": figures.running_note(session_id) if mode == "agent" else "",  # QA mode cannot start figures
+            "figure_delivery": figure_delivery,  # tells the grounding guardrail that no user question started this turn
             },
             "metadata": {
                 "job_id": session_id,
@@ -169,7 +216,7 @@ class ChatEngine:
         try:
             agent = await self._ensure()
             held: list[str] = []  # the current answer's tokens, released only once the guardrail passes
-            async for chunk, meta in agent.astream({"messages": [HumanMessage(message)]}, config, stream_mode="messages"):
+            async for chunk, meta in agent.astream({"messages": [message]}, config, stream_mode="messages"):
                 if isinstance(chunk, HumanMessage) and is_feedback(chunk):
                     # the grounding guardrail sent this answer back: nothing of it was streamed, just drop it
                     held.clear()
@@ -182,8 +229,11 @@ class ChatEngine:
                 if meta.get("langgraph_node") == "tools":
                     continue
                 calls = getattr(chunk, "tool_call_chunks", None) or chunk.tool_calls or []  # chunks stream them; whole messages carry tool_calls
-                if any(tc.get("name") for tc in calls):
-                    yield {"type": "status", "text": "Searching your sources…"}
+                names = [tc["name"] for tc in calls if tc.get("name")]
+                if names:
+                    status_of = {"make_diagram": "Starting the diagram…", "make_demo": "Starting the demo…"}
+                    text = next((status_of[n] for n in names if n in status_of), "Searching your sources…")
+                    yield {"type": "status", "text": text}
                     continue
                 text = str(chunk.text)
                 if text:
@@ -198,23 +248,33 @@ class ChatEngine:
             yield {"type": "context", **await _usage(messages)}
             yield {"type": "sources", "sources": _cited_sources(answer, _hits_by_ref(messages))}  # the cited passages, right before done
             yield {"type": "done"}
-            await name_session(session_id, message, answer)  # name a fresh chat from the whole first turn
+            if name_from is not None:
+                await name_session(session_id, name_from, answer)  # name a fresh chat from the whole first turn
         except Exception as exc:  # noqa: BLE001 - reported to the client as an error event
             log.exception("Chat turn failed")
             yield {"type": "error", "message": str(exc) or type(exc).__name__}
-            await name_session(session_id, message)  # a failed turn is still named, from the question alone
+            if name_from is not None:
+                await name_session(session_id, name_from)  # a failed turn is still named, from the question alone
 
     async def history(self, session_id: str) -> list[dict]:
         agent = await self._ensure()
         state = await agent.aget_state({"configurable": {"thread_id": _thread(session_id)}})
         out: list[dict] = []
         retrieved: list = []  # the thread so far: later answers may cite passages retrieved in earlier turns
+        cards: list[dict] = []  # delivered figures, shown above the reply that describes them
         for m in (state.values or {}).get("messages", []):
             retrieved.append(m)
-            if isinstance(m, HumanMessage) and not is_feedback(m):
+            if figures.is_delivery(m):
+                figure = figures.get_figure(m.additional_kwargs.get("figure_id", ""))
+                if figure is not None:
+                    cards.append(figures.public(figure))
+            elif isinstance(m, HumanMessage) and not is_feedback(m):
                 out.append({"role": "user", "text": str(m.text)})  # the guardrail's own send-backs are not user messages
             elif isinstance(m, AIMessage) and not m.tool_calls and str(m.text):
-                out.append({"role": "assistant", "text": str(m.text), "sources": _cited_sources(str(m.text), _hits_by_ref(retrieved))})
+                item = {"role": "assistant", "text": str(m.text), "sources": _cited_sources(str(m.text), _hits_by_ref(retrieved))}
+                if cards:
+                    item["figures"], cards = cards, []
+                out.append(item)
         return out
 
     async def context_usage(self, session_id: str) -> dict:
@@ -297,4 +357,5 @@ def rename_session(session_id: str, title: str) -> dict | None:
 
 
 def delete_session_row(session_id: str) -> None:
+    figures.delete_figures("session_id", session_id)
     db.execute("DELETE FROM sessions WHERE id = ?", [session_id])

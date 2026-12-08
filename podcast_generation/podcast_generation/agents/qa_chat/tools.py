@@ -1,4 +1,4 @@
-import hashlib, re, uuid
+import hashlib, os, re, uuid
 from typing import Any, Iterable, Sequence, Literal
 
 from langchain.tools import ToolRuntime, tool
@@ -12,7 +12,7 @@ from ...book_preprocessing.source_meta import read_book, read_meta
 from ...book_preprocessing.store import summaries_vector_store, vector_store
 from ...book_preprocessing.video import MAX_TITLE_CHARS, split_transcript
 from ...reranker import OpenRouterRerank
-from ...services import preferences
+from ...services import figures, preferences
 
 TOP_N = 9
 
@@ -165,6 +165,15 @@ def _seen(runtime: ToolRuntime) -> set[Key]:
 
 NO_SOURCES = "No sources are selected. Ask the user to select at least one source."
 
+MODES = ("qa", "agent")  # the chat's selector. QA searches and answers. Agent can also grep the sources and start figures.
+NOT_IN_QA_MODE = "This tool is not available in QA mode. Tell the user to switch the chat to Agent mode with the selector next to the message box."
+
+
+def mode_of(config: dict | None) -> str:
+    """The chat's mode for this run. A run that sets no mode is an Agent run. Only the chat engine sets one."""
+    mode = ((config or {}).get("configurable") or {}).get("mode")
+    return mode if mode in MODES else "agent"
+
 
 def _unindexed_slugs(runtime: ToolRuntime) -> list[str]:
     """Selected sources that have no search index: short transcripts, which are read whole."""
@@ -274,6 +283,8 @@ class QAChatAgentTools:
         pattern: str, runtime: ToolRuntime, is_regex: bool = False, ignore_case: bool = True, context_lines: int = 2, page: int = 1,
     ) -> tuple[str, list[dict]]:
         """Find every line of the user's selected sources that contains a text, like grep. Returns the matching passages with a few lines around each, in the order they appear in each source, 8 to a page. Use it to find all the places a name, figure or exact phrase occurs, or to check that something is not in a source. It matches the exact text, not the meaning. Set is_regex to use a regular expression."""
+        if mode_of(runtime.config) != "agent":
+            return NOT_IN_QA_MODE, []
         slugs = _selected_slugs(runtime)
         if not slugs:
             return NO_SOURCES, []
@@ -298,6 +309,56 @@ class QAChatAgentTools:
             return "This source was already read in full earlier in this conversation. Use that earlier result.", []
         body = "\n\n".join(f"[[{p['ref']}]] ({p['chapter']}) {p['text']}" for p in passages)
         return f"Full transcript of {passages[0]['title']} ({len(passages)} passages):\n\n{body}", passages
+
+    @tool
+    @staticmethod
+    def make_diagram(title: str, brief: str, runtime: ToolRuntime) -> str:
+        """Start an SVG diagram of something the sources describe, such as a process, hierarchy, comparison, timeline, cycle or set of relationships. A separate diagram creator agent draws it in the background, which takes a minute or more. This tool returns at once, so continue your answer. You receive the finished picture later as a message, and the user sees it in the chat. `title` is a short name for the diagram. `brief` is everything the diagram creator needs, because it cannot read the sources. Include the kind of diagram and every fact, name, step and relationship to draw, as the sources give them. Retrieve them with the search tools first, and put nothing in the brief that you did not retrieve."""
+        if mode_of(runtime.config) != "agent":
+            return NOT_IN_QA_MODE
+        conf = (runtime.config or {}).get("configurable") or {}
+        session_id = conf.get("session_id", "")
+        if not os.environ.get("E2B_API_KEY"):
+            return "Diagrams are not available because their sandbox is not configured. Tell the user."
+        # The figure id comes from the tool call, so a call that runs twice draws one diagram.
+        figure_id = hashlib.sha1(f"{session_id}:{runtime.tool_call_id}".encode()).hexdigest()[:12]
+        try:
+            figure, created = figures.start_figure(session_id, conf.get("notebook_id"), title, brief, figure_id)
+        except figures.FigureError as err:
+            return f"The diagram was not started: {err}"
+        if created:
+            figures.launch(figure["id"])
+        return (
+            f'Started drawing the diagram "{figure["title"]}" in the background. It is NOT finished and you cannot see it yet, '
+            "so do not describe what it will look like or say that it is ready. Finish your answer now. Tell the user in "
+            "a sentence that the diagram is being drawn and will appear in this chat when it is done. Do not explain "
+            "what it is about yet. You will receive the finished picture as a message from the app, and explain it then."
+        )
+
+    @tool
+    @staticmethod
+    def make_demo(title: str, brief: str, runtime: ToolRuntime) -> str:
+        """Start an interactive HTML demo of something the sources describe, which the user can click through or experiment with, such as stepping through a process, changing the inputs of a formula the sources give, or sorting cases into categories. A separate demo creator agent builds it in the background, which takes a minute or more. This tool returns at once, so continue your answer. You later receive a message saying what was built, and the user can use the demo in the chat. `title` is a short name for the demo. `brief` is everything the demo creator needs, because it cannot read the sources. Include what the demo must show and let the user do (the interaction), plus every fact, name, step and number it demonstrates, as the sources give them. Retrieve them with the search tools first, and put nothing in the brief that you did not retrieve."""
+        if mode_of(runtime.config) != "agent":
+            return NOT_IN_QA_MODE
+        conf = (runtime.config or {}).get("configurable") or {}
+        session_id = conf.get("session_id", "")
+        if not os.environ.get("E2B_API_KEY"):
+            return "Demos are not available because their sandbox is not configured. Tell the user."
+        # The figure id comes from the tool call, so a call that runs twice builds one demo.
+        figure_id = hashlib.sha1(f"{session_id}:{runtime.tool_call_id}".encode()).hexdigest()[:12]
+        try:
+            figure, created = figures.start_figure(session_id, conf.get("notebook_id"), title, brief, figure_id, figures.KIND_DEMO)
+        except figures.FigureError as err:
+            return f"The demo was not started: {err}"
+        if created:
+            figures.launch(figure["id"])
+        return (
+            f'Started building the interactive demo "{figure["title"]}" in the background. It is NOT finished and you cannot see it yet, '
+            "so do not describe what it will look like or say that it is ready. Finish your answer now. Tell the user in "
+            "a sentence that the demo is being built and will appear in this chat when it is done. Do not explain "
+            "what it is about yet. You will receive a message from the app when it is done, and explain it then."
+        )
 
     @tool
     @staticmethod

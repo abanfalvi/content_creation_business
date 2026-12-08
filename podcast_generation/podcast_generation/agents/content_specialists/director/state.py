@@ -8,7 +8,6 @@ DirectorStep = Literal[
     "edit_prompts_skills",
     "review_expert_profile",
     "human_review",
-    "get_lessons_learned",
     "approved",
     "full_flexibility",
 ]

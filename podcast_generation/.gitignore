@@ -20,6 +20,7 @@ __pycache__/
 checkpoints/
 podcast_books_db/
 .podcast_cli/
+podcast_generation/agents/distribution_specialists/
 
 # OS / editor
 .DS_Store

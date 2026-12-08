@@ -3,8 +3,7 @@ from podcast_generation.settings import SKILLS_DIR
 from langgraph.types import Command, interrupt
 from langchain_core.messages import ToolMessage
 from langchain.tools import tool, ToolRuntime
-from typing import Literal, Optional
-import uuid
+from typing import Literal
 
 from .state import MultiAgentState
 from ..expert_builder_agent.agent import expert_builder_agent
@@ -30,10 +29,6 @@ class DirectorTools:
         book_title = runtime.state.get("book_title", "")
         title = get_book_path(book_title)
 
-        # Memory is unhooked: runtime.store is None unless a store is passed to the director again.
-        undesired_steps = runtime.store.search(("content_traces",), filter={"type": "failure", "agent_name": "expert_builder_agent"}) if runtime.store else None
-        if undesired_steps:
-            query += f"\n\n Previously there might have been steps, which did not lead to the most desired or optimal solution, make sure to take them into account:\n {undesired_steps}"
         result = expert_builder_agent.invoke({"messages": [{"role": "user", "content": _with_brief(query, title)}], "book_title": book_title}, config={"configurable": {"thread_id": f"{runtime.execution_info.thread_id}::expert_builder"}})
         summary = result["messages"][-1].content
 
@@ -64,9 +59,6 @@ class DirectorTools:
                 plan_request += f"\n\nA plan may already exist and it needs rework. Reason and instructions:\n{query}"
             _ = script_planner_agent.invoke({"messages": [{"role": "user", "content": _with_brief(plan_request, title)}], "book_title": book_title}, config={"configurable": {"thread_id": f"{thread_id}::script_planner"}})
             data_store.sync_up()  # the planner's file backend writes to the local root; push it to the store
-        undesired_steps = runtime.store.search(("content_traces",), filter={"type": "failure", "agent_name": "script_drafter_agent"}) if runtime.store else None
-        if undesired_steps:
-            query += f"\n\n Previously there might have been steps, which did not lead to the most desired or optimal solution, make sure to take them into account:\n {undesired_steps}"
         result = script_drafter_agent.invoke({"messages": [{"role": "user", "content": _with_brief(query, title)}], "book_title": book_title}, config={"configurable": {"thread_id": f"{thread_id}::script_drafter"}})
 
         return Command(
@@ -114,7 +106,6 @@ class DirectorTools:
         if decision.get("approved"):
             return Command(update={
                 "messages": [ToolMessage(content="Script approved by the user.", tool_call_id=runtime.tool_call_id)],
-                # "get_lessons_learned" is unhooked (memory / self-evolution); "approved" just ends the run.
                 "active_agent": "approved",
             })
 
@@ -123,43 +114,3 @@ class DirectorTools:
             "messages": [ToolMessage(content=f"Script rejected by the user. Feedback: {feedback}", tool_call_id=runtime.tool_call_id)],
             "active_agent": "full_flexibility",
         })
-
-
-    @tool
-    @staticmethod
-    def save_learnable_traces(agent_name: Literal["expert_builder_agent", "script_drafter_agent"], success_trace: bool, title: str, description: str, content: Optional[str], avoid: Optional[str], prefer: Optional[str], runtime: ToolRuntime[None, MultiAgentState]):
-        """
-        Store both positive and undesired exemplary traces that can be used for improving the specialist agents
-
-        Traces must be universal: write them as generalizable lessons about the
-        agent's workflow, reasoning, or tool usage that would apply to producing
-        an episode from ANY book. Never name the specific book, its author,
-        title, characters, or any content particular to the one run being
-        analyzed — strip that out and keep only the transferable pattern.
-
-        Args:
-        agent_name: str = which specialist agent this trace is about (the run may involve several; tag each trace with the one it actually applies to)
-        success_trace: bool = whether the current input is to reinforce a behaviour (True) or serve as a negative example (False)
-        title: str = a concise, book-agnostic summary of the core strategy (e.g., "Navigating Multi-Step Search Filters")
-        description: str = one-sentence, book-agnostic overview of the item's purpose
-        content: str = detailed reasoning steps, decision rationales, and operational insights extracted from past experiences, generalized so they apply regardless of which book is being processed (Use this for desired steps that should be reinforced)
-        avoid: str = book-agnostic description of what should be avoided and when (Use this only when you want to add undesired trace)
-        prefer: str = book-agnostic description of what should be done instead of the behaviour that should be avoided (Use this only when you want to add undesired trace)
-
-        Output:
-        Confirmation that your input has been saved to the persistent local store.
-        """
-        if success_trace:
-            runtime.store.put(("content_traces",), str(uuid.uuid4()), {
-                "type": "success",
-                "agent_name": agent_name,
-                "Title": title, "Description": description, "Content": content,
-            })
-            return "Successful trace has been saved!"
-        else:
-            runtime.store.put(("content_traces",), str(uuid.uuid4()), {
-                "type": "failure",
-                "agent_name": agent_name,
-                "Title": title, "Description": description, "Avoid": avoid, "Prefer": prefer
-            })
-            return "Undesired trace has been saved!"
