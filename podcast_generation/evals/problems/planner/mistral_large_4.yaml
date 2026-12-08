@@ -1,0 +1,6 @@
+# An AI technical report: dense, with tables and figures to cite correctly.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+format: deep_dive
+min_segments: 4
+max_segments: 6

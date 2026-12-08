@@ -1,0 +1,5 @@
+# The control: a faithful script must raise no high-severity fidelity finding.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+format: brief
+script_file: mistral_clean.md

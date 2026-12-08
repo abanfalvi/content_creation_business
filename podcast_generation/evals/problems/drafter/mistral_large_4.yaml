@@ -1,0 +1,6 @@
+# Dense figures. Skipped until its plan is frozen.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+format: deep_dive
+needs: extra/plan_deep_dive.md
+min_words: 3000

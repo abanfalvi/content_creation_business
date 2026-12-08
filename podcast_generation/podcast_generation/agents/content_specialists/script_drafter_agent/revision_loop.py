@@ -1,4 +1,5 @@
 import logging
+import re
 import shutil
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -15,13 +16,13 @@ from pydantic import BaseModel, Field
 
 from ...models import EVALUATOR_MODEL, set_span_details, versioned_prompt, link_prompts
 from ..shared_tools import SharedContentTools
-from ..utils import get_book_path
+from ..utils import get_book_path, split_turns
 from podcast_generation.services.formats import read_brief
 
 
 log = logging.getLogger(__name__)
 
-evaluator_model = ChatOpenRouter(model=EVALUATOR_MODEL, temperature=.3, max_tokens=8192)
+evaluator_model = ChatOpenRouter(model=EVALUATOR_MODEL, temperature=.3, max_tokens=15_000)
 
 PROMPT_DIR = Path(__file__).parent / "evaluator_prompts"
 FIDELITY_PROMPT, FIDELITY_PROMPT_VERSION = versioned_prompt("script_evaluator/fidelity", PROMPT_DIR / "fidelity.md")
@@ -84,12 +85,29 @@ def _read_optional(rel: str) -> str | None:
         return None
 
 
+_BRACKETED = re.compile(r"\[[^\]]*\]")  # delivery tags and [VERIFY] flags, which are not spoken
+
+
+def _length_report(script: str) -> str | None:
+    """The script's length, so a judge does not spend its output counting. None if it has no turns."""
+    turns = split_turns(script)
+    if not turns:
+        return None
+    words = sum(len(re.findall(r"\S*\w\S*", _BRACKETED.sub(" ", line))) for _, line in turns)
+    return (
+        f"{words} words of dialogue in {len(turns)} turns, counted by code without speaker labels and bracketed tags. "
+        "Use this number; do not count words yourself."
+    )
+
+
 def _load_context(book_title: str) -> dict:
     """Everything an evaluator may be shown, read fresh from the data store so it sees the latest draft."""
     slug = get_book_path(book_title)
     book_files = data_store.glob(f"{slug}/*book_content.md")  # some sources are <name>_book_content.md
+    script = _read_optional(f"{slug}/script.md")
     return {
-        "script": _read_optional(f"{slug}/script.md"),
+        "script": script,
+        "length": _length_report(script or ""),
         "plan": _read_optional(f"{slug}/script_plan.md"),
         "expert": _read_optional(f"{slug}/expert_persona.md"),
         "host": _read_optional("host_persona.md"),
@@ -104,6 +122,7 @@ _SECTION_TAGS = {
     "plan": ("script_plan", "(No script plan exists for this source. Judge without it.)"),
     "expert": ("expert_persona", "(Expert persona file not found.)"),
     "host": ("host_persona", "(Host persona file not found.)"),
+    "length": ("script_length", "(No turns found in the script, so it could not be counted.)"),
 }
 
 
@@ -180,7 +199,7 @@ def fidelity_evaluator_node(state: RevisionLoopState):
 
 def structure_evaluator_node(state: RevisionLoopState):
     return _evaluate(state, prefix="structure", schema=StructureSchema, system_prompt=STRUCTURE_PROMPT, prompt_version=STRUCTURE_PROMPT_VERSION,
-                           sections=("host", "expert", "plan"), use_retrieval=False)
+                           sections=("host", "expert", "plan", "length"), use_retrieval=False)
 
 
 def depth_evaluator_node(state: RevisionLoopState):

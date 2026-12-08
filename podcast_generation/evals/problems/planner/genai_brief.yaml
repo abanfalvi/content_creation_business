@@ -1,0 +1,7 @@
+# A non-default format: the planner must follow the brief's structure instead of the standard one.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+format: brief
+min_segments: 2
+max_segments: 3
+required_sections: [thesis, cold open, setup, catch, practical close, outro]

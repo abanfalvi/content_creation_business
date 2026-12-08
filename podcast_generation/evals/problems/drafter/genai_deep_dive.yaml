@@ -1,0 +1,6 @@
+# The standard episode, from a frozen plan.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+format: deep_dive
+needs: extra/plan_deep_dive.md
+min_words: 3000

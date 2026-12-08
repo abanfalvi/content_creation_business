@@ -81,8 +81,9 @@ The script goes to a text-to-speech system and a parser. Check:
 - Every turn starts with a `**Speaker:**` marker. The marker pair is the
   only place asterisks belong. Flag any other asterisk in a line, such as
   italics or bold emphasis, because the parser splits turns on `**...**`.
-- Speaker names are consistent throughout (same host name, same expert
-  name, spelled the same way, with no stray third speaker).
+- The host is `**Jordan:**` and the expert is `**Expert:**` on every turn,
+  with no stray third speaker. The expert is anonymous: a name or title given
+  to her, in a marker or in the dialogue, is a medium finding.
 - Delivery tags are expected. The voice model performs a short phrase in square brackets, such as [curious] or
   [laughing], and a script without them sounds flat and robotic. A good script opens most turns (about three in
   four, from both speakers) with a tag and adds one mid-turn where the feeling changes. Check:

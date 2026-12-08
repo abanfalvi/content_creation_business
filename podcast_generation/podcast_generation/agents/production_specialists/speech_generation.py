@@ -1,6 +1,5 @@
 import logging
 import os
-import re
 import shutil
 import tempfile
 import time
@@ -22,7 +21,7 @@ from .audio_engineer_agent.agent import audio_engineer_agent
 from .audio_engineer_agent.tools import kill_sandbox
 from ..models import track
 from .utils import checkpointer
-from ..content_specialists.utils import get_book_path
+from ..content_specialists.utils import get_book_path, split_turns
 
 from langgraph.graph import StateGraph, START, END
 
@@ -55,22 +54,13 @@ def evaluate_rubric(rubric_scores: RubricScores, attempts: int = 0) -> dict:
     }
 
 
-_TURN_START = re.compile(r"^\*\*([^*\n]+?):\*\*[ \t]*", re.M)  # `**Speaker:**` at the start of a line
-
-
 def parse_turns(script_path: str) -> list[tuple[str, str]]:
-    """The script's (speaker, line) pairs. A turn starts at a `**Speaker:**` marker at the start of a line and runs to
-    the next one, so emphasis inside a line cannot cut it short. Asterisks left in a line are dropped: the voice model
-    would read them aloud."""
+    """The script file's (speaker, line) pairs to voice. Asterisks left in a line are dropped: the voice model would
+    read them aloud."""
     with open(project_path(script_path), encoding="utf-8") as f:
         text = f.read()
-    marks = list(_TURN_START.finditer(text))
-    turns = []
-    for mark, following in zip(marks, marks[1:] + [None]):
-        line = text[mark.end():following.start() if following else len(text)].replace("**", "").strip()
-        if line:
-            turns.append((mark.group(1).strip(), line))
-    return turns
+    turns = ((speaker, line.replace("**", "").strip()) for speaker, line in split_turns(text))
+    return [(speaker, line) for speaker, line in turns if line]
 
 
 VOICE_ATTEMPTS = 3  # tries for one turn; a rate limit or a dropped connection usually clears on the next

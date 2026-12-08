@@ -15,7 +15,7 @@ from ..utils import get_book_path
 
 
 COMPRESSION_PROMPT = """You are the memory compressor for an Expert Profile Builder agent. The agent is
-building the persona document of a fictional expert (identity, core arguments, voice,
+building the persona document of an anonymous expert (expertise, core arguments, voice,
 signature material, likely pushback) for one source, working over many tool
 calls: reading the source through retrieval, search and line-range reads, and editing the
 persona file. Its context window is full, so the transcript below will be deleted and
@@ -31,7 +31,7 @@ it still has to find out, and what it should do next.
 
 - The persona is in expert_persona.md. Never paste persona text, and never paste file
   contents returned by read_persona or read_book_content. Instead record the state of the
-  persona: which of the five sections (Identity, Core arguments, Voice, Signature
+  persona: which of the five sections (Expertise, Core arguments, Voice, Signature
   material, Likely pushback) exist, and one line on what each holds. The agent re-reads
   the file anyway before every edit.
 - The source text and the system prompt can be re-read. Keep only the conclusions drawn from
@@ -53,7 +53,7 @@ word: it is lost with the transcript otherwise, and it governs the whole persona
 
 ### Persona state
 - For each of the five sections: not started, partly written, or written, with one line on
-  what it contains. Name the fictional expert (name, credentials) once it is chosen.
+  what it contains.
 - Anything known to be wrong, inconsistent or unsupported in the persona that has not been
   fixed yet.
 
@@ -76,7 +76,7 @@ statement that is still useful with no other context. Include:
   a short exact quote and its line number as evidence.
 - How the source handles objections, limitations or counterarguments, with line numbers.
 - Decisions already made, with a few words of reason: which examples go in which section,
-  the expert's name and background, what was deliberately left out.
+  what was deliberately left out.
 - Rules and constraints in force that the agent had to learn or be reminded of.
 
 Quote a number, name or title exactly as the source gives it. If the transcript shows two

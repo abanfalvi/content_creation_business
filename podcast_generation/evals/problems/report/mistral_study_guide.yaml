@@ -1,0 +1,9 @@
+# A structured format, on a technical report.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+format: study_guide
+required_sections:
+- quiz
+- answer
+- essay
+- glossary

@@ -2,7 +2,7 @@
 
 A multi-agent pipeline that turns a source (a PDF or a YouTube video) into finished content, wrapped in a web app
 (**Level Up Lab**). Everything lives inside a **notebook**: you add sources to it, the app ingests them, you chat with
-the ones you select, and you generate artifacts from them — **podcast episodes** (an invented expert persona is
+the ones you select, and you generate artifacts from them — **podcast episodes** (an anonymous expert persona is
 "interviewed" in a two-voice script that is checked against the source, then voiced and edited, with a human approving
 the script and a rubric deciding whether the audio ships), **reports** (written markdown documents), **infographics**
 (image briefs drawn and reviewed by a vision model) and, right inside a chat, **figures** (diagrams and interactive
@@ -160,9 +160,9 @@ build_expert_profile ─► review_expert_profile ─► draft_script ─► hum
 ```
 
 - **Expert Profile Builder** reads the source digest first, then retrieves and reads further passages,
-  and writes `expert_persona.md`: a *fictional* expert (Identity, Core arguments, Voice, Signature
+  and writes `expert_persona.md`: an *anonymous* expert (Expertise, Core arguments, Voice, Signature
   material, Likely pushback), grounded in the source. The director then reviews the persona against an
-  explicit checklist (clearly fictional, every claim traceable to the source, all five sections, consistent,
+  explicit checklist (anonymous, every claim traceable to the source, all five sections, consistent,
   enough material to write dialogue) and either sends it back with specific criticism or moves on.
 - **Script Planner** does *all* of the source research. It reads the whole source in windows, keeps working
   notes, and writes `script_plan.md`: thesis, cold-open candidates, setup, four to six main segments
@@ -386,5 +386,6 @@ uv run podcast-server        # then open http://127.0.0.1:8000
 For development, run the API (`uv run podcast-server`) and the UI dev server (`cd frontend && npm run dev`, with
 hot reload at http://localhost:5173, proxying `/api` to the API) side by side. Run the tests with `uv run pytest`.
 
-The host is always called "Jordan" in scripts (the TTS voice map in `speech_generation.py` is keyed on that name);
-the expert's name is read from the script.
+The host is always called "Jordan" in scripts (the TTS voice map in `speech_generation.py` is keyed on that name).
+The expert is anonymous and labelled "Expert"; the label is read from the script, so older scripts with a named expert
+still work.

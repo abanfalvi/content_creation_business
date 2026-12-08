@@ -10,7 +10,8 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_agent, build_qa_chat_model
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_model as build_chat_model
-from podcast_generation.agents.qa_chat.guardrail import is_feedback
+from podcast_generation.agents.qa_chat.guardrail import CITATION, is_feedback
+from podcast_generation.agents.qa_chat.guardrail import cited_refs as _cited_refs
 from podcast_generation.agents.qa_chat.tools import slug_for_model
 from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL, FALLBACK_MODEL, track_call
 from podcast_generation.settings import checkpoint_db
@@ -21,8 +22,6 @@ from . import preferences
 
 log = logging.getLogger(__name__)
 
-
-_MARKER = re.compile(r"\[\[([^\[\]]+)\]\]")
 
 DEFAULT_SESSION_TITLE = "New chat"
 
@@ -47,12 +46,6 @@ def build_title_model() -> ChatOpenRouter:
 def clean_title(text: str, max_words: int = 8) -> str:
     """A model reply as a title: surrounding quotes off, whitespace collapsed, at most `max_words` words."""
     return " ".join(text.strip().strip("\"'").split()[:max_words])
-
-
-def _cited_refs(text: str) -> list[str]:
-    """References cited in an answer as [[ref]] (or [[ref, ref]]), in order of first appearance."""
-    refs = (r.strip() for m in _MARKER.finditer(text) for r in re.split(r"[,;]", m.group(1)))
-    return list(dict.fromkeys(r for r in refs if r))
 
 
 def _hits_by_ref(messages: list) -> dict[str, dict]:
@@ -337,7 +330,7 @@ async def name_session(session_id: str, first_message: str, answer: str = "") ->
     try:
         turn = f"User's question:\n{first_message[:2000]}"
         if answer.strip():
-            clean_answer = _MARKER.sub("", answer)[:4000]  # no [[ref]] markers in what the title model reads
+            clean_answer = CITATION.sub("", answer)[:4000]  # no [[ref]] markers in what the title model reads
             turn += f"\n\nAssistant's answer:\n{clean_answer}"
         reply = await _ainvoke_title_model(build_title_model(), [SystemMessage(_TITLE_PROMPT), HumanMessage(turn)])
         title = clean_title(str(reply.content))

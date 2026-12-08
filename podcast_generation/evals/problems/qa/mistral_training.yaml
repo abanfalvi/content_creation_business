@@ -1,0 +1,9 @@
+# Exact figures from one paragraph.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+question: What hardware was Mistral Large 4 pretrained on, and how long did it take?
+facts:
+- - '3840'
+  - 3,840
+- - GB200
+- - 45 days

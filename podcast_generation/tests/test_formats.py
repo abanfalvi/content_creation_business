@@ -149,6 +149,12 @@ def test_evaluators_are_shown_the_brief_only_when_the_run_has_one():
     assert "<episode_format>\n<!-- format: brief -->" in briefed and "Keep it light" in briefed
 
 
+def test_the_structure_judge_is_given_the_word_count():
+    report = revision_loop._length_report("**Jordan:** [curious] Why — really?\n\n**Expert:** It's *3,840* GPUs.\n")
+    assert report.startswith("5 words of dialogue in 2 turns")
+    assert revision_loop._length_report("no turns here") is None
+
+
 # --- the agents are given the brief by code, not by the director model ---------------------------
 
 class FakeAgent:

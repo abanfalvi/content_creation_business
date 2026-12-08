@@ -9,7 +9,7 @@ import threading
 import asyncio
 
 from langchain_openrouter import ChatOpenRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.agents.models import DIGEST_MODEL, langchain_callbacks, track_call
@@ -48,6 +48,13 @@ class Framework(BaseModel):
     name: str = Field(description="The name the author gives the framework, model, rule or term, as written")
     definition: str = Field(description="What it is and how it works, in one or two sentences")
     line: int = Field(description="The number from the [L...] prefix of the line where it is introduced or defined")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_missing_name(cls, data):
+        # The model sometimes leaves `name` out of every framework of a section. Rejecting that would lose the whole
+        # section, claims and examples included. `name` stays required in the schema the model is shown.
+        return {"name": "", **data} if isinstance(data, dict) else data
 
 
 class Quote(BaseModel):
@@ -172,7 +179,7 @@ def _render_unit(unit: dict, offset: int = 0) -> str:
 
     out = [f"### Lines {a}-{b}" + (f": {headings}" if headings else ""), "", sh(digest.summary), ""]
     if digest.frameworks:
-        out += ["Frameworks and named ideas:"] + [f"- **{f.name}**: {sh(f.definition)} {_cite(f.line + offset, a, b)}" for f in digest.frameworks] + [""]
+        out += ["Frameworks and named ideas:"] + [f"- {f'**{f.name}**: ' if f.name else ''}{sh(f.definition)} {_cite(f.line + offset, a, b)}" for f in digest.frameworks] + [""]
     for title, items in (("Key claims", digest.claims), ("Examples and cases", digest.examples), ("Objections and limits", digest.objections)):
         if items:
             out += [f"{title}:"] + [f"- {sh(i.text)} {_cite(i.line + offset, a, b)}" for i in items] + [""]
@@ -291,7 +298,7 @@ async def generate_book_digest(md_path: str | Path, book_title: str, author: str
         headings = _headings(lines, a, b)
         unit_data.append({"a": a, "b": b, "headings": headings, "digest": result.model_dump(), "quotes": quotes})
         quotes_all += quotes
-        names = ", ".join(f.name for f in result.frameworks)
+        names = ", ".join(f.name for f in result.frameworks if f.name)
         summaries.append(f"Lines {a}-{b}" + (f" ({headings})" if headings else "") + f": {result.summary.strip()}" + (f" Frameworks: {names}." if names else ""))
     if not unit_data:
         raise RuntimeError(f"No section of '{book_title}' could be digested, nothing written.")

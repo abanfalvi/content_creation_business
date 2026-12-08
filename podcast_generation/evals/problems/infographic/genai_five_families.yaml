@@ -1,0 +1,11 @@
+# A list the picture must carry completely.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+aspect_ratio: '9:16'
+instruction: The five families of GenAI careers
+facts:
+- - Builders
+- - Shapers
+- - Guardians
+- - Enablers
+- - Adopters

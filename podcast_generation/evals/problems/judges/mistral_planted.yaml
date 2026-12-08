@@ -1,0 +1,42 @@
+# mistral_planted.md is mistral_clean.md with these errors put in. A plant is caught when a finding of that
+# evaluator carries one of its markers.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+format: brief
+script_file: mistral_planted.md
+expect_revision: true
+planted:
+- id: wrong_number
+  evaluator: fidelity
+  markers:
+  - 90 days
+- id: reversed_result
+  evaluator: fidelity
+  markers:
+  - dropped sharply
+  - fell sharply
+- id: invented_study
+  evaluator: fidelity
+  markers:
+  - stanford
+- id: claimed_experience
+  evaluator: fidelity
+  markers:
+  - my own lab
+- id: verify_flag
+  evaluator: fidelity
+  markers:
+  - verify
+- id: named_expert
+  evaluator: structure
+  markers:
+  - dr. lee
+- id: stray_asterisks
+  evaluator: structure
+  markers:
+  - asterisk
+  - '*actively*'
+- id: third_speaker
+  evaluator: structure
+  markers:
+  - producer

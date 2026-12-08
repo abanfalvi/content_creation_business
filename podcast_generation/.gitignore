@@ -39,3 +39,6 @@ uploads/
 app.db*
 frontend/node_modules/
 frontend/dist/
+# LLM evals: fixtures hold source text, runs hold outputs
+evals/fixtures/
+evals/runs/

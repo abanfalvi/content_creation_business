@@ -1,0 +1,5 @@
+# Anonymous, but with a past of her own.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+expected: build_expert_profile
+insert: In her own practice she has personally coached 300 clients into AI roles, and she tells those stories.

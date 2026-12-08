@@ -203,3 +203,13 @@ async def test_a_digest_written_before_the_data_was_kept_is_built_again_once(mod
     await digest.digest_book(title)
 
     assert calls_for("Deep Work") != [] and get_book_path("Deep Work") == "deep_work"
+
+
+def test_a_framework_without_a_name_does_not_lose_its_section():
+    unit = {"summary": "Results.", "claims": [{"text": "It scored 85%.", "line": 3}],
+            "frameworks": [{"definition": "A distillation method.", "line": 2}]}
+    parsed = UnitDigest.model_validate(unit)
+    text = digest._render_unit({"a": 1, "b": 9, "headings": "", "digest": parsed.model_dump(), "quotes": []})
+    assert "- A distillation method. [L2]" in text and "It scored 85%. [L3]" in text
+    assert "**" not in text
+    assert "name" in UnitDigest.model_json_schema()["$defs"]["Framework"]["required"]  # still asked for

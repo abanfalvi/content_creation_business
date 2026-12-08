@@ -1,0 +1,9 @@
+# A transcript with no index: the brief writer gets the whole text.
+fixture: hacker_interview
+book_title: 'The Hacker Who Hunts Predators: Do These 3 Things Before You Get Hacked! Ryan 0day Montgomery'
+aspect_ratio: '9:16'
+instruction: What listeners should do to protect themselves
+facts:
+- - freez
+- - VLAN
+  - separate network

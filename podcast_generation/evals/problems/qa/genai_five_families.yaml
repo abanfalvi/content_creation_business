@@ -1,0 +1,10 @@
+# A list from one chapter.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+question: What are the five families of GenAI careers in this book?
+facts:
+- - Builders
+- - Shapers
+- - Guardians
+- - Enablers
+- - Adopters

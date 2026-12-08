@@ -59,6 +59,14 @@ def test_render_findings_leaves_out_the_oldest_passages_when_over_the_limit(monk
     assert alone.startswith("[[huge]]") and len(alone) == 250
 
 
+def test_render_findings_keeps_the_cited_passages_when_over_the_limit(monkeypatch):
+    monkeypatch.setattr(guardrail, "MAX_JUDGE_CHARS", 250)
+    hits = [hit(r, "x" * 80) for r in ("old", "middle", "new")]  # room for two
+    text = _render_findings(hits, guardrail.cited_refs("As the book says [[old]]."))
+    assert "[[middle]]" not in text
+    assert text.index("[[old]]") < text.index("[[new]]")
+
+
 def test_last_answer_is_the_last_ai_message_that_is_not_a_tool_call():
     messages = [HumanMessage("q"), AIMessage("", tool_calls=[{"name": "t", "args": {}, "id": "1"}]),
                 tool_msg("r1"), AIMessage("the answer")]

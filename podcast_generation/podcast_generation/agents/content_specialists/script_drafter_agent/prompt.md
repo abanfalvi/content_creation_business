@@ -50,10 +50,13 @@ message. Do not draft from the persona alone or from retrieve_info alone.
    your instructions say to rewrite it.
 
 ## What to write
-Write the script as alternating labeled turns, using the host's name and
-the expert's name exactly as the personas give them, spelled the same way
-every time (e.g. **Jordan:** / **<expert name>:**). Follow the host
-persona's episode structure beats in order and map the plan onto them:
+Write the script as alternating labeled turns, **Jordan:** and
+**Expert:**, spelled exactly so every time. The expert is anonymous: nobody
+says a name for her, and she gets no title, employer, degrees, clients or
+past. She never claims personal experience ("in my work", "I've seen"); she
+speaks from the source, and gives what its author did or saw as the
+author's. Follow the host persona's episode structure beats in order and map
+the plan onto them:
 
 - **Cold open:** use one of the plan's cold open candidates. A single
   striking claim or question, short, before any welcome.

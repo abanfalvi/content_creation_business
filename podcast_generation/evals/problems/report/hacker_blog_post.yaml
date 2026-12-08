@@ -1,0 +1,5 @@
+# A transcript with no index: the writer reads it whole.
+fixture: hacker_interview
+book_title: 'The Hacker Who Hunts Predators: Do These 3 Things Before You Get Hacked! Ryan 0day Montgomery'
+format: blog_post
+max_words: 1200

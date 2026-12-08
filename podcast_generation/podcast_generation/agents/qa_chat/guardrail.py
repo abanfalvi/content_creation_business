@@ -1,5 +1,7 @@
 import logging
 import os
+import re
+from collections.abc import Collection
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -23,11 +25,18 @@ MAX_ANSWER_CHARS = 20_000    # cap on the answer (and the question) the judge is
 EXCERPT_CHARS = 1_500        # how much of a rejected answer the feedback quotes back
 
 FEEDBACK_PREFIX = "[grounding check]"   # marks the guardrail's own feedback messages
+CITATION = re.compile(r"\[\[([^\[\]]+)\]\]")  # [[ref]] or [[ref, ref]] in an answer
 
 
 def is_feedback(message: Any) -> bool:
     """Whether a message is the guardrail's own send-back, not something the user wrote."""
     return isinstance(message, HumanMessage) and str(message.content).startswith(FEEDBACK_PREFIX)
+
+
+def cited_refs(text: str) -> list[str]:
+    """References cited in an answer as [[ref]] (or [[ref, ref]]), in order of first appearance."""
+    refs = (r.strip() for m in CITATION.finditer(text) for r in re.split(r"[,;]", m.group(1)))
+    return list(dict.fromkeys(r for r in refs if r))
 
 
 def _findings(messages: list) -> list[dict]:
@@ -43,19 +52,22 @@ def _findings(messages: list) -> list[dict]:
     return hits
 
 
-def _render_findings(hits: list[dict]) -> str:
-    """The findings as the judge reads them, oldest first. Over MAX_JUDGE_CHARS, the oldest passages are left out."""
-    parts: list[str] = []
+def _render_findings(hits: list[dict], cited: Collection[str] = ()) -> str:
+    """The findings as the judge reads them, oldest first. Over MAX_JUDGE_CHARS, the passages the answer cites are
+    kept before any other, and newer ones before older ones."""
+    parts: dict[int, str] = {}  # by position, so the kept ones are read in their original order
     size = 0
-    for h in reversed(hits):  # newest first, so the newest are the ones that fit
+    newest_first = reversed(range(len(hits)))
+    for i in sorted(newest_first, key=lambda i: hits[i]["ref"] not in cited):  # stable: newest first within both groups
+        h = hits[i]
         label = str(h.get("title", "")) + (f" — {h['chapter']}" if h.get("chapter") else "") \
             + (" (summary)" if h.get("kind") == "summary" else "")
         part = f"[[{h['ref']}]] {label}\n{h.get('text', '')}"
         if parts and size + len(part) > MAX_JUDGE_CHARS:
             break
-        parts.append(part)
+        parts[i] = part
         size += len(part) + 2  # the blank line between passages
-    return "\n\n".join(reversed(parts))[:MAX_JUDGE_CHARS]  # cuts only a newest passage that is too long by itself
+    return "\n\n".join(parts[i] for i in sorted(parts))[:MAX_JUDGE_CHARS]  # cuts only a passage too long by itself
 
 
 def _last_answer(messages: list) -> AIMessage | None:
@@ -192,7 +204,7 @@ def check_grounding(state: AgentState, runtime: Runtime) -> dict[str, Any] | Non
     findings = _findings(messages)
     judged = {
         "answer": str(answer.content)[:MAX_ANSWER_CHARS],
-        "findings": _render_findings(findings) if findings else NO_FINDINGS_NOTE,
+        "findings": _render_findings(findings, cited_refs(str(answer.content))) if findings else NO_FINDINGS_NOTE,
     }
     if not _presents_a_figure():  # there the turn starts with the app's message and its picture, not with a question
         judged["question"] = _last_question(messages)[:MAX_ANSWER_CHARS]

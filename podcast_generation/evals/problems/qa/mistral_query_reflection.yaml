@@ -1,0 +1,10 @@
+# A result that is easy to overstate.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+question: Did excluding the query-reflection domains change the BrowseComp scores?
+facts:
+- - not change
+  - no significant
+  - not significantly
+  - didn't change
+- - variance

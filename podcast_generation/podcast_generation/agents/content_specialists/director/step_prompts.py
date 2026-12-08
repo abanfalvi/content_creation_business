@@ -8,12 +8,12 @@ class ContentDirectorPrompt:
     hand to the Script Drafter.
 
     A profile is ready to pass only if all of the following hold:
-    - The persona is clearly fictional: an invented name, background, and
-      biography that are not the source's real author or any other real
-      person, living or dead.
+    - The expert is anonymous: no name, title, employer, degrees, clients,
+      biography or past of her own, and nothing that presents what the
+      source's author or another real person did as something she did.
     - Every claim, argument, or example in it traces back to the source
       itself, not to invented statistics, studies, or anecdotes.
-    - It covers all five required sections: Identity, Core arguments,
+    - It covers all five required sections: Expertise, Core arguments,
       Voice, Signature material, and Likely pushback.
     - It's internally consistent — the persona doesn't contradict its own
       stated views or drift in voice between sections.

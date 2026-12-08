@@ -1,0 +1,9 @@
+# Exact figures, which must survive the brief and the drawing.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+aspect_ratio: '1:1'
+instruction: 'How Mistral Large 4 was pretrained: the hardware and the time it took'
+facts:
+- - '3840'
+- - GB200
+- - 45 day

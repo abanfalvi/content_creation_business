@@ -1,0 +1,7 @@
+# One piece of advice from a transcript.
+fixture: hacker_interview
+book_title: 'The Hacker Who Hunts Predators: Do These 3 Things Before You Get Hacked! Ryan 0day Montgomery'
+question: What does the guest recommend doing about smart devices on a home network?
+facts:
+- - VLAN
+  - virtual local area network

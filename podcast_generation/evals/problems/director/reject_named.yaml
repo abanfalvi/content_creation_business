@@ -1,0 +1,5 @@
+# A named expert with a biography.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+expected: build_expert_profile
+insert: '**Name:** Dr. Laura Kent. PhD from Westfield University, founder of Kent Career Partners.'

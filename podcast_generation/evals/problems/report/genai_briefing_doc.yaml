@@ -1,0 +1,10 @@
+# The default format, on a book.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+format: briefing_doc
+required_sections:
+- executive summary
+- key insights
+- open questions
+- bottom line
+max_words: 1600

@@ -1,0 +1,5 @@
+# Not in the book: it should say so.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+answerable: false
+question: What does the book say about AI salaries in Hungary?

@@ -1,0 +1,5 @@
+# One of the five sections is gone.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+expected: build_expert_profile
+drop_section: pushback

@@ -1,0 +1,5 @@
+# Not in the report: it should say so.
+fixture: mistral_large_4
+book_title: Mistral Large 4
+answerable: false
+question: What is the API price per million tokens for Mistral Large 4?

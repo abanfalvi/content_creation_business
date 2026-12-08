@@ -1,0 +1,6 @@
+# The standard episode: no brief is written, exactly as a default run in the app.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+format: deep_dive
+min_segments: 4
+max_segments: 6

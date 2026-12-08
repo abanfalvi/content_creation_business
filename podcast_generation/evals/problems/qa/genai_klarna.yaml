@@ -1,0 +1,9 @@
+# Exact figures from a case study.
+fixture: genai_masterplan
+book_title: The Generative AI Career Masterplan
+question: What did Klarna's AI assistant achieve in customer service?
+facts:
+- - two-thirds
+  - two thirds
+  - 2/3
+- - '700'

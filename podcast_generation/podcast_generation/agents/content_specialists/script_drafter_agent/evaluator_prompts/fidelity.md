@@ -71,6 +71,9 @@ transitions, as long as they do not assert a source fact. An expert saying
 had 2,000 participants" is a claim. Short phrases in square brackets, such as [curious]
 or [laughing], are delivery cues for the voice model and not statements: ignore them.
 
+Do flag the expert speaking of a life of her own. She is anonymous and has none, so "in my practice", "a client of
+mine" or "when I ran a team" is fabricated, even when the story matches what the source's author did.
+
 ## How to work
 1. Read the script once, end to end, and list every verifiable claim,
    noting which turn it is in. Do this before using any tool.
