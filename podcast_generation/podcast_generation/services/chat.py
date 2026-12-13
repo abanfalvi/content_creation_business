@@ -8,17 +8,16 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_openrouter import ChatOpenRouter
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
+from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL, FALLBACK_MODEL, track_call
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_agent, build_qa_chat_model
 from podcast_generation.agents.qa_chat.agent import build_qa_chat_model as build_chat_model
 from podcast_generation.agents.qa_chat.guardrail import CITATION, is_feedback
 from podcast_generation.agents.qa_chat.guardrail import cited_refs as _cited_refs
 from podcast_generation.agents.qa_chat.tools import slug_for_model
-from podcast_generation.agents.models import CHAT_MODEL, CHAT_TITLE_MODEL, FALLBACK_MODEL, track_call
 from podcast_generation.settings import checkpoint_db
 
-from . import db, figures, llm_usage, notebooks
+from . import db, figures, llm_usage, notebooks, preferences
 from .context_usage import context_window, count_context_tokens
-from . import preferences
 
 log = logging.getLogger(__name__)
 

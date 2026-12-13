@@ -1,15 +1,18 @@
 """LLM-written context for each chunk: a summary of its chapter, or of the passages around it."""
+import json
+import logging
+import time
 from typing import List
 
 from langchain_core.documents import Document
 from langchain_openrouter import ChatOpenRouter
 from openrouter.errors import TooManyRequestsResponseError
 
-from .index_version import INDEX_VERSION
-from .store import summaries_vector_store, populate_vector_db
 from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.agents.models import langchain_callbacks, set_span_details, track_call
-import json, logging, time
+
+from .index_version import INDEX_VERSION
+from .store import populate_vector_db, summaries_vector_store
 
 log = logging.getLogger(__name__)
 
@@ -126,7 +129,7 @@ async def create_chunk_surrounding_summaries(chunks: List[Document], granular: b
     results = await model.abatch(prompts, config={"max_concurrency": MAX_CONCURRENCY, "callbacks": langchain_callbacks()}, return_exceptions=True)
 
     summary_docs: list[Document] = []
-    for prompt_idx, (key, summary) in enumerate(zip(groups, results)):
+    for prompt_idx, (key, summary) in enumerate(zip(groups, results, strict=False)):
         if isinstance(summary, BaseException):
             for attempt in range(3):
                 try:

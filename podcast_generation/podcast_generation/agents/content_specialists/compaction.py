@@ -5,15 +5,20 @@ a thin tool that calls `compact_context`. The tool replaces the whole message hi
 one structured memory entry, so the agent decides when to compact instead of a middleware
 trimming the history at a fixed token count.
 """
+from typing import Sequence
+
 from langchain.tools import ToolRuntime
 from langchain_core.messages import (
-    BaseMessage, HumanMessage, RemoveMessage, ToolMessage, get_buffer_string,
+    BaseMessage,
+    HumanMessage,
+    RemoveMessage,
+    ToolMessage,
+    get_buffer_string,
 )
 from langchain_core.runnables import RunnableConfig
 from langchain_openrouter import ChatOpenRouter
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.types import Command
-from typing import Sequence
 
 from ..models import COMPRESSOR_MODEL
 

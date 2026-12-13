@@ -1,16 +1,16 @@
-from podcast_generation import data_store
+import asyncio
 import hashlib
 import json
 import logging
 import re
+import threading
 from datetime import date
 from pathlib import Path
-import threading
-import asyncio
 
 from langchain_openrouter import ChatOpenRouter
 from pydantic import BaseModel, Field, model_validator
 
+from podcast_generation import data_store
 from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.agents.models import DIGEST_MODEL, langchain_callbacks, track_call
 
@@ -286,7 +286,7 @@ async def generate_book_digest(md_path: str | Path, book_title: str, author: str
                 print(f"Section lines {units[i][0]}-{units[i][1]} failed: {err!r}")
 
     unit_data, quotes_all, summaries, failed = [], [], [], []
-    for (a, b), result in zip(units, results):
+    for (a, b), result in zip(units, results, strict=False):
         if not isinstance(result, UnitDigest):
             failed.append([a, b])
             continue

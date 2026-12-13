@@ -44,10 +44,10 @@ def is_remote() -> bool:
     return proto is not None and proto != "file"
 
 
-_fs_cache: dict[str, "fsspec.AbstractFileSystem"] = {}
+_fs_cache: dict[str, fsspec.AbstractFileSystem] = {}
 
 
-def fs() -> "fsspec.AbstractFileSystem":
+def fs() -> fsspec.AbstractFileSystem:
     """The fsspec filesystem for the configured store (`HfFileSystem` for hf:// URIs)."""
     uri = store_uri()
     if uri not in _fs_cache:

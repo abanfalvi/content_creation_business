@@ -20,7 +20,7 @@ from langchain_core.messages import AIMessage
 
 from podcast_generation.book_preprocessing.digest import digest_book_sync
 
-from . import chat, db, formats, generation, notebooks, sources, llm_usage
+from . import chat, db, formats, generation, llm_usage, notebooks, sources
 
 log = logging.getLogger(__name__)
 
@@ -213,7 +213,8 @@ async def _write_report(report: dict, fmt: formats.Format, instructions: str, de
 
     # Built lazily, so importing this module (the API does at startup) does not load the agent and its models.
     from podcast_generation.agents.report_specialists.report_writer.agent import (
-        build_report_writer_agent, build_report_writer_model,
+        build_report_writer_agent,
+        build_report_writer_model,
     )
     from podcast_generation.agents.report_specialists.report_writer.tools import ReportAgentContext
 

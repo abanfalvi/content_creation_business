@@ -4,21 +4,19 @@ import shutil
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 
-from podcast_generation import data_store
-
-from langchain_openrouter import ChatOpenRouter
 from langchain.agents import create_agent
-from langgraph.graph import StateGraph, START, END
 from langchain.agents.middleware import FilesystemFileSearchMiddleware
-
-from typing_extensions import TypedDict, NotRequired
+from langchain_openrouter import ChatOpenRouter
+from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
+from typing_extensions import NotRequired, TypedDict
 
-from ...models import EVALUATOR_MODEL, set_span_details, versioned_prompt, link_prompts
-from ..shared_tools import SharedContentTools
-from ..utils import get_book_path, split_turns
+from podcast_generation import data_store
 from podcast_generation.services.formats import read_brief
 
+from ...models import EVALUATOR_MODEL, link_prompts, set_span_details, versioned_prompt
+from ..shared_tools import SharedContentTools
+from ..utils import get_book_path, split_turns
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +31,7 @@ MAX_ATTEMPTS = 3
 
 # Graph State
 class RevisionLoopState(TypedDict):
-    book_title: str  
+    book_title: str
 
     fidelity_score: Annotated[NotRequired[float], "Scale of 0.0-1.0 based on how much the script reflects the source's true content"]
     fidelity_proof: NotRequired[str]
@@ -207,7 +205,7 @@ def depth_evaluator_node(state: RevisionLoopState):
                            sections=("plan", "expert"), use_retrieval=True)
 
 
-EVALUATOR_PRIORITY = ("fidelity", "structure", "depth") 
+EVALUATOR_PRIORITY = ("fidelity", "structure", "depth")
 
 
 def _format_result(state: RevisionLoopState, prefix: str) -> str | None:
@@ -237,12 +235,12 @@ def feedback_integrator_node(state: RevisionLoopState):
     skipped = [p for p in EVALUATOR_PRIORITY if p not in results]
     if skipped:
         results_text += f"\n\nThese evaluators did not run, so there are no results from them: {', '.join(skipped)}"
-    
-    
+
+
     message = f"""
-    Given the results from each evaluators' work, I want you to integrate their findings 
-    into one task for the script drafter agent. 
-    Keep the following order of priority when combining the recommendations: 
+    Given the results from each evaluators' work, I want you to integrate their findings
+    into one task for the script drafter agent.
+    Keep the following order of priority when combining the recommendations:
     fidelity > structure > depth
 
     {results_text}

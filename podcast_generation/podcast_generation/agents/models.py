@@ -9,11 +9,12 @@ OPIK_WORKSPACE from `.env`; OPIK_PROJECT_NAME is set in `settings`), so nothing
 connects to the network until a trace is actually sent.
 """
 from pathlib import Path
+
 from langchain.agents.middleware import before_agent
-from opik import opik_context
+from opik import Prompt, opik_context
 from opik import track as _opik_track
 from opik.integrations.langchain import OpikTracer, track_langgraph
-from opik import Prompt
+
 
 def track(graph, trace=True):
     """Attach Opik tracing to a compiled LangGraph graph and return it.
@@ -106,7 +107,7 @@ EXPERT_BUILDER_MODEL = "minimax/minimax-m3.1-flash"
 SCRIPT_DRAFTER_MODEL = "minimax/minimax-m3.1-flash"
 SCRIPT_PLANNER_MODEL = "minimax/minimax-m3.1-flash"
 EVALUATOR_MODEL = "z-ai/glm-5.3-flash"
-DIGEST_MODEL = "z-ai/glm-5.3-flash" 
+DIGEST_MODEL = "z-ai/glm-5.3-flash"
 DIRECTOR_MODEL = "deepseek/deepseek-v4-flash-0731"
 
 # Production specialists

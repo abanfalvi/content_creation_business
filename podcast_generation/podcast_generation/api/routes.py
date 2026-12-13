@@ -1,9 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
-from typing import Awaitable, Callable
-
-from typing import Annotated, Literal
+from typing import Annotated, Awaitable, Callable, Literal
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -11,7 +9,18 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from podcast_generation import data_store
 from podcast_generation.agents.visual_specialists.demo_creator.demo_launch_script import DEMO_POLICY
-from podcast_generation.services import chat, figures, formats, generation, llm_usage, notebooks, preferences, sources, reports, infographic_creation
+from podcast_generation.services import (
+    chat,
+    figures,
+    formats,
+    generation,
+    infographic_creation,
+    llm_usage,
+    notebooks,
+    preferences,
+    reports,
+    sources,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -234,7 +243,7 @@ def figure_file(figure_id: str):
     try:
         data = data_store.read_bytes(figure["content"])
     except OSError:
-        raise HTTPException(404, "This figure has no file.")
+        raise HTTPException(404, "This figure has no file.") from None
     if figure["kind"] == figures.KIND_DEMO:
         # A demo is generated code that must run. The policy gives it an origin of its own, so it cannot reach the app or
         # the network, in the chat's frame and when opened in a tab.

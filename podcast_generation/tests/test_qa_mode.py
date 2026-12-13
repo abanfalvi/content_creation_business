@@ -1,7 +1,7 @@
 """The chat's QA / Agent selector. In QA mode the agent is not shown grep or the diagram and demo tools, and cannot use them."""
 import pytest
 from conftest import nb_url
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import SystemMessage
 from test_chat import ANSWER, ScriptedModel, add_ready_source, sse_events, use_model
 
 from podcast_generation.agents.qa_chat import agent as qa_agent

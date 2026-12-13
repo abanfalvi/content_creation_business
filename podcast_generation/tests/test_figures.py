@@ -3,7 +3,7 @@ import anyio
 import pytest
 from conftest import nb_url
 from langchain_core.messages import AIMessage, HumanMessage
-from test_chat import ANSWER, ScriptedModel, TOOL_CALL, add_ready_source, sse_events, use_model
+from test_chat import ScriptedModel, add_ready_source, sse_events, use_model
 
 from podcast_generation import data_store
 from podcast_generation.agents.qa_chat import agent as qa_agent
@@ -249,7 +249,7 @@ def test_what_a_figure_costs_goes_to_its_chat(client, session, creator):
 
 def test_the_render_helper_makes_a_png_and_refuses_what_is_not_an_svg():
     assert svg_to_png(SVG)[:4] == b"\x89PNG"
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):  # resvg refuses markup that is not an SVG
         svg_to_png("<not-an-svg/>")
 
 

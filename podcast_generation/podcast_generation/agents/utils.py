@@ -1,5 +1,6 @@
 import re
 
+
 def get_book_path(book_title: str):
     """Canonical book identity: the slug used for data/<slug>/ folders AND stored as
     `book_slug` metadata on every vector-DB chunk.

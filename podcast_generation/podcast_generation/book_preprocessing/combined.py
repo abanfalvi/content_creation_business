@@ -69,7 +69,7 @@ def prepare_combined_source(sources: list[dict]) -> tuple[str, str]:
     # The index at the top says which lines are which source, so its length has to be known before the offsets.
     header_lines = 4 + n + 1
     ranges, line = [], header_lines + 1
-    for i, body in enumerate(bodies, start=1):
+    for body in bodies:
         start = line  # the banner line
         end = start + body.count("\n") + 2  # banner, the body's lines, end banner
         ranges.append((start, end))
@@ -77,7 +77,7 @@ def prepare_combined_source(sources: list[dict]) -> tuple[str, str]:
 
     # Where each source sits, so a digest of the source on its own can be moved into this file: line n of the
     # source is line n + shift of this one.
-    for m, (a, b), lead in zip(members, ranges, leading):
+    for m, (a, b), lead in zip(members, ranges, leading, strict=False):
         m["start"], m["end"], m["shift"] = a, b, a - lead
 
     index = [
@@ -86,13 +86,13 @@ def prepare_combined_source(sources: list[dict]) -> tuple[str, str]:
         "Each source has its own thesis, author and voice. Do not attribute one source's claims to another.",
         "Sources and the lines they occupy:",
     ]
-    for i, (m, (a, b)) in enumerate(zip(members, ranges), start=1):
+    for i, (m, (a, b)) in enumerate(zip(members, ranges, strict=False), start=1):
         by = f" ({m['author']})" if m["author"] else ""
         index.append(f"{i}. {m['title']}{by}: lines {a}-{b}")
     index.append("")
 
     out: list[str] = index
-    for i, (m, body) in enumerate(zip(members, bodies), start=1):
+    for i, (m, body) in enumerate(zip(members, bodies, strict=False), start=1):
         out += [BANNER.format(i=i, n=n, title=m["title"]), *body.split("\n"), END_BANNER.format(i=i, n=n), ""]
     text = "\n".join(out).rstrip("\n") + "\n"
 

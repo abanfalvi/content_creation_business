@@ -1,11 +1,12 @@
 import base64
-from openrouter import OpenRouter
-
-from podcast_generation.agents.models import track_call, IMG_GEN_MODEL
-from podcast_generation.services import llm_usage
-from podcast_generation.settings import project_path
 import os
 from typing import Literal
+
+from openrouter import OpenRouter
+
+from podcast_generation.agents.models import IMG_GEN_MODEL, track_call
+from podcast_generation.services import llm_usage
+from podcast_generation.settings import project_path
 
 # Values accepted by openrouter.images.generate (openrouter SDK 1.3.x). Providers may clamp or ignore some.
 AspectRatio = Literal[
@@ -27,7 +28,7 @@ def generate_image(gen_prompt: str, aspect_ratio: AspectRatio, output_path: str,
     ) as open_router:
 
         res = open_router.images.generate(
-            model=IMG_GEN_MODEL, 
+            model=IMG_GEN_MODEL,
             prompt=gen_prompt,
             aspect_ratio=aspect_ratio,
             output_format="png",

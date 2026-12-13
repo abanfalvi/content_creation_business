@@ -9,7 +9,6 @@ Strategy: specify chunk location in metadata, extract summary from chunk, add ci
 A YouTube video takes the same path from its transcript on (`preprocess_video`), except that a short one is not indexed.
 """
 import asyncio
-import math
 import tempfile
 from pathlib import Path
 from typing import Callable
@@ -23,6 +22,7 @@ from .pdf_parsing import parse_pdf
 from .source_meta import FULL_TEXT_MAX_WORDS, book_file, count_words, read_meta, update_meta, write_meta
 from .store import delete_book_vectors, populate_vector_db
 from .video import download_audio, transcribe_audio, video_id
+
 
 async def preprocess_book(
     title: str,
@@ -42,13 +42,6 @@ async def preprocess_book(
     # A text left by a video that had this slug is not this book's text.
     if not (md_path.is_file() and read_meta(slug).get("kind", "pdf") == "pdf"):
         on_stage("Reading the PDF")
-        # for run in range(math.ceil(end_page / PAGES_PER_BATCH)):
-        #     first = PAGES_PER_BATCH * run + 1
-        #     last = min(PAGES_PER_BATCH * (run + 1), end_page)
-        #     zip_url = parse_pdf(str(pdf_path), slug, f"{first}-{last}")
-        #     if zip_url is None:
-        #         raise RuntimeError(f"PDF parsing failed for pages {first}-{last} (check MINERU_API_KEY and the server log).")
-        #     save_markdown(zip_url=zip_url, output_path=str(md_path), append=run > 0)
 
         await parse_pdf(str(pdf_path), str(md_path), with_bookmark=True)
     write_meta(slug, kind="pdf", title=title, indexed=True)

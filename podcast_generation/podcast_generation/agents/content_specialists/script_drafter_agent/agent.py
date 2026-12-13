@@ -1,24 +1,22 @@
 from pathlib import Path
 from typing import Any
 
-from langchain_openrouter import ChatOpenRouter
 from langchain.agents import create_agent
-
-from langchain.agents.middleware import (SummarizationMiddleware,
-                                         ModelFallbackMiddleware,
-                                         after_agent, 
-                                         AgentMiddleware,
-                                         ToolCallLimitMiddleware
-                                         )
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    ModelFallbackMiddleware,
+    ToolCallLimitMiddleware,
+    after_agent,
+)
 from langchain.messages import HumanMessage
+from langchain_openrouter import ChatOpenRouter
 
-from .tools import ScriptDrafterTools
+from ...models import COMPRESSOR_MODEL, SCRIPT_DRAFTER_MODEL, prompt_link, track, versioned_prompt
 from ..shared_tools import SharedContentTools
-from .state import ScriptDrafterState
-from ...models import SCRIPT_DRAFTER_MODEL, COMPRESSOR_MODEL, track, versioned_prompt, prompt_link
 from ..utils import checkpointer
 from .revision_loop import revision_graph
-
+from .state import ScriptDrafterState
+from .tools import ScriptDrafterTools
 
 MAX_VERIFY_ATTEMPTS = 2
 

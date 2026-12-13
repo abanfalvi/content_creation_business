@@ -1,29 +1,27 @@
+import base64
 import logging
-import os
 import shutil
 import tempfile
 import time
 from functools import cache
-import base64
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.graph import END, START, StateGraph
 
-from podcast_generation.media import get_audio_segment
 from podcast_generation import data_store
+from podcast_generation.media import get_audio_segment
 from podcast_generation.settings import TMP_DIR, project_path
 
-from .voice_tools import VoiceAgentsTools
-from .state import VoiceWorkflowState
-from .audio_engineer_agent.state import RubricScores, RUBRIC_DIMENSIONS
-from .audio_engineer_agent.agent import audio_engineer_agent
-from .audio_engineer_agent.tools import kill_sandbox
-from ..models import track
-from .utils import checkpointer
 from ..content_specialists.utils import get_book_path, split_turns
-
-from langgraph.graph import StateGraph, START, END
+from ..models import track
+from .audio_engineer_agent.agent import audio_engineer_agent
+from .audio_engineer_agent.state import RUBRIC_DIMENSIONS, RubricScores
+from .audio_engineer_agent.tools import kill_sandbox
+from .state import VoiceWorkflowState
+from .utils import checkpointer
+from .voice_tools import VoiceAgentsTools
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +110,7 @@ def call_audio_engineer_agent(audio_path: str, script: str, thread_id: str, user
     with open(project_path(audio_path), "rb") as f:
         audio_b64 = base64.b64encode(f.read()).decode()
 
-    with open(project_path(script), "r") as f:
+    with open(project_path(script)) as f:
         script_text = f.read()
 
     model_instruction = f"Analyse this audio clip of a podcast episodes and make sure it has a smooth and natural flow. The following script was used:\n{script_text}"
@@ -140,7 +138,7 @@ def generate_podcast_audio_node(state: VoiceWorkflowState) -> dict:
     audio_dir = data_store.local_path(f"{get_book_path(state['book_title'])}/audio_contents")
     audio_dir.mkdir(parents=True, exist_ok=True)
     path = build_episode(
-        state["script"], 
+        state["script"],
         voice_map={"Jordan": "536d3a5e000945adb7038665781a4aca", state['expert_name']: "933563129e564b19a115bedd57b7406a"},
         output_path=str(audio_dir / "podcast_audio.mp3")
         )

@@ -1,12 +1,13 @@
-from typing import TypedDict, Literal, Optional
+from typing import Literal, Optional, TypedDict
 
 from typing_extensions import NotRequired
 
 from .audio_engineer_agent.state import RubricScores
 
+
 class VoiceWorkflowState(TypedDict):
     book_title: str
-    expert_name: str 
+    expert_name: str
     script: str
     audio_result: str
     episode_result: str

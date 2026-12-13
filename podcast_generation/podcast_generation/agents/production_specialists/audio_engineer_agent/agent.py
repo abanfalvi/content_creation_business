@@ -1,20 +1,22 @@
-from podcast_generation import data_store
 from pathlib import Path
 from typing import Callable
 
-from langchain_openrouter import ChatOpenRouter
 from langchain.agents import create_agent
-from langchain.agents.middleware import FilesystemFileSearchMiddleware, ModelFallbackMiddleware
+from langchain.agents.middleware import (
+    FilesystemFileSearchMiddleware,
+    ModelFallbackMiddleware,
+    ModelRequest,
+    ModelResponse,
+    wrap_model_call,
+)
+from langchain_openrouter import ChatOpenRouter
 
-from langchain.agents.middleware import wrap_model_call, ModelRequest, ModelResponse
+from podcast_generation import data_store
 
-
-from .tools import AudioEngineerTools
-from .state import AudioEngineerState
-from ...models import AUDIO_ENGINEER_MODEL, track, versioned_prompt, prompt_link, link_prompts
+from ...models import AUDIO_ENGINEER_MODEL, link_prompts, prompt_link, track, versioned_prompt
 from ..utils import checkpointer
-
-
+from .state import AudioEngineerState
+from .tools import AudioEngineerTools
 
 SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("audio_engineer/system", Path(__file__).parent / "prompt.md")
 
@@ -54,7 +56,7 @@ STEP_CONFIG = {
         "tools": [AudioEngineerTools.record_rubric_scores],
         "requires": [],
     },
-    
+
 }
 
 @wrap_model_call
@@ -64,7 +66,7 @@ def apply_step_config(
 ) -> ModelResponse:
     """Configure agent behavior based on the current step."""
     active_agent = request.state.get("active_step")
-    
+
     # Look up step configuration
     stage_config = STEP_CONFIG[active_agent]
 

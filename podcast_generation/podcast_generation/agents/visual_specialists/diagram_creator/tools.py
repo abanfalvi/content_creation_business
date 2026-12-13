@@ -1,21 +1,20 @@
 import base64
 import hashlib
 import os
-import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable, TypeVar
 
-from e2b import Sandbox, CommandExitException
-from langchain.tools import tool, ToolRuntime
-from langgraph.types import Command
+from e2b import CommandExitException, Sandbox
+from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import ToolMessage
+from langgraph.types import Command
 
 from podcast_generation import data_store
 
+from ..utils import SANDBOX_CACHE, SANDBOX_CACHE_LOCK
 from .render import DIAGRAM_DIR, svg_to_png
 from .state import DiagramCreatorState
-from ..utils import SANDBOX_CACHE, SANDBOX_CACHE_LOCK
 
 T = TypeVar("T")
 

@@ -13,7 +13,6 @@ import time
 from langchain_core.messages import HumanMessage
 
 from podcast_generation import data_store
-
 from podcast_generation.agents.visual_specialists.diagram_creator.render import DIAGRAM_DIR
 
 from . import db, llm_usage

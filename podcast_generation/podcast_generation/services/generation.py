@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import re
 import threading
@@ -15,12 +14,12 @@ from podcast_generation.book_preprocessing.combined import members_of, prepare_c
 from podcast_generation.book_preprocessing.digest import digest_book_sync
 from podcast_generation.settings import project_path
 
-from . import chat, db, formats, notebooks, sources, llm_usage
+from . import chat, db, formats, llm_usage, notebooks, sources
 
 log = logging.getLogger(__name__)
 
 CONTENT_QUERY = "Build the expert and draft the episode"
-HOST_NAME = "Jordan" 
+HOST_NAME = "Jordan"
 
 _EPISODE_TITLE_PROMPT = (
     "You name podcast episodes. Write a very short title for an episode from what it is made from and how the user "
@@ -121,10 +120,10 @@ def run_title(job: dict) -> str:
 def _busy_with(slugs: list[str]) -> bool:
     wanted = set(slugs)
     for job in db.query("SELECT * FROM jobs WHERE kind='generate' AND status IN ('running','awaiting_approval')"):
-        if wanted & set(run_sources(job)):  
+        if wanted & set(run_sources(job)):
             return True
     for rep in db.query("SELECT source_slugs FROM reports WHERE status='running'"):
-        if wanted & set(rep["source_slugs"]): 
+        if wanted & set(rep["source_slugs"]):
             return True
     return False
 
@@ -323,13 +322,13 @@ def _name_episode(job: dict) -> dict:
 
 def _advance(job: dict, decision: dict | None, cost: llm_usage.CostCallback) -> None:
     if job["stage"] == "content" and decision is None:  # not when resuming from a gate: the digest exists by then
-        job = _name_episode(job) 
+        job = _name_episode(job)
         _ensure_digest(job)
     while True:
         graph, config, first_input = _stage(job)
         try:
             outcome = graph.invoke(
-                Command(resume=decision) if decision is not None else first_input, 
+                Command(resume=decision) if decision is not None else first_input,
                 config={**config, "metadata": {"job_id": job["id"], "stage": job["stage"], "format": "podcast", "notebook_id": job["notebook_id"], "tags": ["podcast"]}}
             )
         finally:  # the cost shows in the list after each stage, not only when the whole run ends

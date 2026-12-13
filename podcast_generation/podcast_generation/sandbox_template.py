@@ -40,9 +40,9 @@ def remotion_template():
 def demo_template():
     return (
         Template()
-        .from_python_image("3.12")  
+        .from_python_image("3.12")
         .apt_install(PLAYWRIGHT_DEPS, no_install_recommends=True)
-        .pip_install(["playwright==1.49.1"]) 
+        .pip_install(["playwright==1.49.1"])
         # Installed to Playwright's default location: build commands and the sandbox both run as `user`.
         .run_cmd("python -m playwright install chromium")
         # Smoke test: launch chromium headless, fail the build if it can't start
@@ -71,7 +71,7 @@ def build_demo_template(name: str = E2B_DEMO_TEMPLATE):
         demo_template(),
         name,
         cpu_count=2,
-        memory_mb=4096, 
+        memory_mb=4096,
         on_build_logs=default_build_logger(),
     )
 

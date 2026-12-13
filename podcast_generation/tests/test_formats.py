@@ -3,7 +3,12 @@ from types import SimpleNamespace
 
 import pytest
 from test_generation import (  # noqa: F401  (digests is an autouse fixture: it must be importable here too)
-    SCRIPT, ScriptedGraph, add_ready_source, await_gate, digests, script_gate,
+    SCRIPT,
+    ScriptedGraph,
+    add_ready_source,
+    await_gate,
+    digests,
+    script_gate,
 )
 
 from podcast_generation.agents.content_specialists.director import tools as director_tools

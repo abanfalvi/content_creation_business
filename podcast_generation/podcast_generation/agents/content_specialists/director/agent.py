@@ -5,23 +5,19 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-from langchain.agents import create_agent
-from langchain.agents.middleware import wrap_model_call, ModelRequest, ModelResponse, FilesystemFileSearchMiddleware
-from langchain_openrouter import ChatOpenRouter
-
 from typing import Callable
 
+from langchain.agents import create_agent
+from langchain.agents.middleware import FilesystemFileSearchMiddleware, ModelRequest, ModelResponse, wrap_model_call
+from langchain_openrouter import ChatOpenRouter
 
-from .tools import DirectorTools
-from .step_prompts import ContentDirectorPrompt
-from .state import MultiAgentState
-from ..expert_builder_agent.agent import expert_builder_agent
-from ..script_drafter_agent.agent import script_drafter_agent
-from ...models import DIRECTOR_MODEL, track, versioned_prompt, prompt_link
 from podcast_generation.settings import SKILLS_DIR
+
+from ...models import DIRECTOR_MODEL, prompt_link, track, versioned_prompt
 from ..utils import checkpointer
-
-
+from .state import MultiAgentState
+from .step_prompts import ContentDirectorPrompt
+from .tools import DirectorTools
 
 SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("content_director/system", Path(__file__).parent / "prompt.md")
 

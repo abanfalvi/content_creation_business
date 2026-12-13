@@ -1,16 +1,17 @@
 """Tools used by more than one content specialist."""
-from langchain.tools import tool, ToolRuntime
+from typing import Dict, List
+
+from langchain.tools import ToolRuntime, tool
 from langchain_classic.retrievers.contextual_compression import (
     ContextualCompressionRetriever,
 )
-from typing import List, Dict
 
 from podcast_generation.book_preprocessing.combined import members_of
 from podcast_generation.book_preprocessing.source_meta import NOT_INDEXED_NOTE, is_indexed
 from podcast_generation.book_preprocessing.store import vector_store
 from podcast_generation.reranker import OpenRouterRerank
-from .utils import get_book_path
 
+from .utils import get_book_path
 
 
 class SharedContentTools:
@@ -43,6 +44,6 @@ class SharedContentTools:
         )
         results = [{"Chunk content": doc.page_content, "Context summary": doc.metadata["context_summary"]} for doc in compressed_docs]
         if members:  # say which source each passage is from, so the claim is attributed to the right one
-            for item, doc in zip(results, compressed_docs):
+            for item, doc in zip(results, compressed_docs, strict=False):
                 item["Source"] = doc.metadata.get("Title", "")
         return results

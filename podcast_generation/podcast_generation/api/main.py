@@ -1,21 +1,33 @@
 import logging
-import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from podcast_generation.services import chat, db, figures, generation, notebooks, reindex, sources, reports, infographic_creation
-from podcast_generation.settings import FRONTEND_DIST
+from podcast_generation.services import (
+    chat,
+    db,
+    figures,
+    generation,
+    infographic_creation,
+    notebooks,
+    reindex,
+    reports,
+    sources,
+)
+from podcast_generation.settings import FRONTEND_DIST, load_settings, warn_missing_optional
 
 from .routes import router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    cfg = load_settings()  # required keys are checked here, at boot, not halfway through a job
+    warn_missing_optional(cfg, log)
     db.init()
     sources.recover_interrupted()
     generation.recover_interrupted()
@@ -52,4 +64,5 @@ def run() -> None:
     """Entry point for `uv run podcast-server`."""
     import uvicorn
 
-    uvicorn.run(app, host=os.getenv("PODCAST_HOST", "127.0.0.1"), port=int(os.getenv("PODCAST_PORT", "8000")))
+    cfg = load_settings()  # fail before the server binds if a required key is missing
+    uvicorn.run(app, host=cfg.podcast_host, port=cfg.podcast_port)

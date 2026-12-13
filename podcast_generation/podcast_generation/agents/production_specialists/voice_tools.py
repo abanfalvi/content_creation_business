@@ -1,9 +1,10 @@
+import os
+
 from openrouter import OpenRouter
 
-from podcast_generation.agents.models import track_call, TTS_MODEL
+from podcast_generation.agents.models import TTS_MODEL, track_call
 from podcast_generation.services import llm_usage
 from podcast_generation.settings import project_path
-import os
 
 
 class VoiceAgentsTools:

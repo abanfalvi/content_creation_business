@@ -4,15 +4,20 @@ Unit tests drive the middleware hook directly with a stubbed judge; the client t
 chat turn with a scripted model and a scripted judge.
 """
 
-from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
-
 from conftest import nb_url
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
 from test_chat import ANSWER, TOOL_CALL, add_ready_source, ask, use_model
 
 from podcast_generation.agents.qa_chat import guardrail
 from podcast_generation.agents.qa_chat.guardrail import (
-    FEEDBACK_PREFIX, MAX_GROUNDING_ATTEMPTS, _findings, _last_answer, _render_findings, _turn_attempts,
-    check_grounding, is_feedback,
+    FEEDBACK_PREFIX,
+    MAX_GROUNDING_ATTEMPTS,
+    _findings,
+    _last_answer,
+    _render_findings,
+    _turn_attempts,
+    check_grounding,
+    is_feedback,
 )
 
 

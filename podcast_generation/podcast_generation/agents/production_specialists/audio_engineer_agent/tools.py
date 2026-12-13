@@ -1,13 +1,14 @@
-import os, frontmatter
 import base64
+import os
 import threading
 from pathlib import Path
-from e2b import Sandbox, CommandExitException
-from typing import Callable, Literal, List, TypeVar
-from langchain.tools import tool, ToolRuntime
-from langgraph.types import Command
+from typing import Callable, List, Literal, TypeVar
 
+import frontmatter
+from e2b import CommandExitException, Sandbox
+from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import HumanMessage, ToolMessage
+from langgraph.types import Command
 
 from podcast_generation import data_store
 from podcast_generation.settings import E2B_TEMPLATE, SKILLS_DIR, project_path
@@ -35,7 +36,7 @@ _SANDBOX_CACHE_LOCK = threading.Lock()
 def kill_sandbox(sandbox_id: str) -> None:
     with _SANDBOX_CACHE_LOCK:
         _SANDBOX_CACHE.pop(sandbox_id, None)
-    Sandbox.kill(sandbox_id)  
+    Sandbox.kill(sandbox_id)
 
 def _connect_or_create_sandbox(state: AudioEngineerState, *, thread_id: str | None = None, refresh: bool = False) -> Sandbox:
     sandboxId = state.get("sandboxId")
@@ -189,7 +190,7 @@ class AudioEngineerTools:
         try:
             file_content = _call_sandbox(runtime.state, sbx, lambda s: s.files.read(path))
             return _sandbox_reply(sbx, runtime, file_content)
-        except:
+        except Exception:
             entries = sbx.files.list("/home/user")
             return _sandbox_reply(sbx, runtime, f"File not found: ${path}. Files in /home/user: {", ".join(entry.name for entry in entries)}")
 

@@ -1,5 +1,6 @@
 import re
 import sqlite3
+
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from podcast_generation.settings import checkpoint_db
@@ -15,7 +16,7 @@ def split_turns(script: str) -> list[tuple[str, str]]:
     the next one, so emphasis inside a line cannot cut it short."""
     marks = list(_TURN_START.finditer(script))
     return [(mark.group(1).strip(), script[mark.end():following.start() if following else len(script)].strip())
-            for mark, following in zip(marks, marks[1:] + [None])]
+            for mark, following in zip(marks, marks[1:] + [None], strict=False)]
 
 
 def get_book_path(book_title: str):

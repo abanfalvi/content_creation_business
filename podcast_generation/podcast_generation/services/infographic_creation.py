@@ -3,10 +3,10 @@ import time
 from pathlib import Path
 
 from podcast_generation import data_store
-from podcast_generation.settings import project_path
 
 # Only the light state module is imported here: the workflow itself (models, vector store) loads on the first run.
 from podcast_generation.agents.visual_specialists.infographic_workflow.state import ASPECT_RATIOS, DEFAULT_ASPECT_RATIO
+from podcast_generation.settings import project_path
 
 from . import db, llm_usage, notebooks, sources
 

@@ -12,10 +12,10 @@ from langgraph.runtime import Runtime
 
 from podcast_generation import data_store
 
-from ...models import DIAGRAM_CREATOR_MODEL, track, versioned_prompt, prompt_link
+from ...models import DIAGRAM_CREATOR_MODEL, prompt_link, track, versioned_prompt
 from .render import image_block, svg_to_png
-from .tools import DiagramCreatorTools, sha
 from .state import DiagramCreatorState
+from .tools import DiagramCreatorTools, sha
 
 log = logging.getLogger(__name__)
 
@@ -173,9 +173,9 @@ def output_guardrail(state: DiagramCreatorState, runtime: Runtime) -> dict[str, 
                     "Call render_svg and check the image."
                 )],
             }
-        
+
     # kill_sandbox(state.get("sandboxId") or "")
-    return None 
+    return None
 
 
 def build_diagram_creator_model(model_name: str = DIAGRAM_CREATOR_MODEL) -> ChatOpenRouter:

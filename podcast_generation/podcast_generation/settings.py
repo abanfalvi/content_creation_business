@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
+from pydantic import Field, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -66,3 +68,49 @@ def require_env(name: str) -> str:
     if not value:
         raise RuntimeError(f"{name} is not set. Add it to {PROJECT_ROOT / '.env'} or the environment.")
     return value
+
+
+class Settings(BaseSettings):
+    """Typed configuration, read from the environment and `PROJECT_ROOT/.env` (see `.env.example`).
+
+    Only keys the app cannot run without are required; the optional integrations stay
+    optional so a feature can be left unconfigured (the web app logs what is missing).
+    """
+
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore")
+
+    openrouter_api_key: str = Field(min_length=1)  # every LLM, embedding, rerank, TTS and image call
+    datalab_api_key: str | None = None                # PDF parsing during ingestion (MinerU runs on Datalab)
+    e2b_api_key: str | None = None                  # sandboxes: diagrams, demos, the audio engineer
+    opik_api_key: str | None = None                 # tracing (optional)
+    opik_workspace: str | None = None
+    data_store: str | None = None                   # hf://buckets/<namespace>/<bucket>[/<prefix>]
+    chat_context_window: int | None = None          # overrides the chat model's context window
+    podcast_host: str = "127.0.0.1"
+    podcast_port: int = 8000
+
+
+def load_settings() -> Settings:
+    """Build the Settings, failing at boot with every missing key named, instead of
+    halfway through a job when a key is first used."""
+    try:
+        return Settings()  # type: ignore[call-arg]  # pydantic-settings builds the model from the environment
+    except ValidationError as exc:
+        missing = ", ".join(str(err["loc"][0]).upper() for err in exc.errors() if err["loc"])
+        raise RuntimeError(
+            f"Missing required settings: {missing}. Add them to {PROJECT_ROOT / '.env'} or the "
+            f"environment (see .env.example)."
+        ) from exc
+
+
+def warn_missing_optional(settings: Settings, log) -> None:
+    """Log which optional integrations are not configured, so a feature failing later is no surprise."""
+    missing = []
+    if not settings.datalab_api_key:
+        missing.append("PDF ingestion (set DATALAB_API_KEY)")
+    if not settings.e2b_api_key:
+        missing.append("E2B sandboxes: diagrams, demos, the audio engineer (set E2B_API_KEY)")
+    if not settings.opik_api_key:
+        missing.append("Opik tracing (set OPIK_API_KEY)")
+    for feature in missing:
+        log.warning("%s is not configured", feature)

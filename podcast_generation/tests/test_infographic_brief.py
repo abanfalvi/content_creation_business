@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from podcast_generation.agents.visual_specialists.infographic_workflow import brief as brief_mod, infographic_gen
+from podcast_generation.agents.visual_specialists.infographic_workflow import brief as brief_mod
+from podcast_generation.agents.visual_specialists.infographic_workflow import infographic_gen
 from podcast_generation.agents.visual_specialists.infographic_workflow.brief import parse_brief
 
 

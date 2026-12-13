@@ -1,11 +1,11 @@
 from pathlib import Path
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import dynamic_prompt, ModelFallbackMiddleware
+from langchain.agents.middleware import ModelFallbackMiddleware, dynamic_prompt
 from langchain_openrouter import ChatOpenRouter
 from langgraph.config import get_config
 
-from ...models import REPORT_WRITER_MODEL, track, FALLBACK_MODEL, versioned_prompt, prompt_link
+from ...models import FALLBACK_MODEL, REPORT_WRITER_MODEL, prompt_link, track, versioned_prompt
 from ...qa_chat.tools import QAChatAgentTools
 from .tools import ReportAgentContext, ReportWriterTools
 

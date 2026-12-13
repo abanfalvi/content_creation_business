@@ -139,7 +139,7 @@ def check(job: dict) -> dict:
             raise FileNotFoundError(f"The fixture lacks: {needed}")
     slug = get_book_path(job["book_title"])
     needed = ["host_persona.md", f"{slug}/book_content.md", f"{slug}/expert_persona.md"]
-    missing = [rel for rel in needed if not data_store.is_file(rel)]    
+    missing = [rel for rel in needed if not data_store.is_file(rel)]
     if missing:
         raise FileNotFoundError(f"The fixture lacks: {', '.join(missing)}")
     _assert_searchable(slug)

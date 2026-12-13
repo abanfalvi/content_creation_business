@@ -4,7 +4,14 @@ from types import SimpleNamespace
 import pytest
 from conftest import nb_url, wait_for
 from test_generation import (  # noqa: F401  (digests is an autouse fixture: it must be importable here too)
-    SCRIPT, ScriptedGraph, add_ready_source, audio_gate, await_gate, digests, job, script_gate,
+    SCRIPT,
+    ScriptedGraph,
+    add_ready_source,
+    audio_gate,
+    await_gate,
+    digests,
+    job,
+    script_gate,
 )
 
 from podcast_generation.agents.content_specialists import shared_tools
@@ -72,7 +79,7 @@ def test_long_titles_are_shortened():
     assert combined.combined_title(titles) == "A Rather Long Book Title Number 0 + 5 more sources"
 
 
-def test_one_episode_from_two_sources_end_to_end(client, monkeypatch, tmp_path, digests):
+def test_one_episode_from_two_sources_end_to_end(client, monkeypatch, tmp_path, digests):  # noqa: F811  (shadows the imported autouse fixture)
     add_ready_source(client, monkeypatch, "Deep_Work.pdf")
     add_ready_source(client, monkeypatch, "Atomic_Habits.pdf")
     write_source("deep_work", WORK)

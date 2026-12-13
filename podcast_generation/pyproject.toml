@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "python-dotenv==1.2.2",
     "pydantic==2.12.5",
+    "pydantic-settings==2.16.2",
     "requests==2.34.2",
     "numpy==2.5.2",
     "tqdm==4.70.0",
@@ -82,3 +83,48 @@ override-dependencies = ["openrouter==1.3.139"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+# gitignored: the distribution agents are kept for later re-enablement but not wired in
+extend-exclude = ["podcast_generation/agents/distribution_specialists"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # import sorting
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+]
+ignore = [
+    "E501",  # no length limit enforced yet: prompts, SQL and fixtures regularly run long
+    "E402",  # late imports are deliberate: PODCAST_HOME must be set before `settings` is imported
+    "UP035", # typing.List/Optional are still imported across the codebase
+    "UP006",
+    "UP045",
+    "UP047", # generics: TypeVar syntax not adopted yet
+]
+
+[tool.pyright]
+include = ["podcast_generation", "tests"]
+exclude = ["podcast_generation/agents/distribution_specialists"]
+pythonVersion = "3.13"
+typeCheckingMode = "basic"
+# The LangGraph patterns here (state objects that grow attributes at runtime, Optional
+# chains, dynamically built tools) fail the deeper checks, so those rules stay warnings
+# until the code is annotated for them. Promote a line back to "error" when its errors
+# are fixed.
+reportArgumentType = "warning"
+reportOptionalSubscript = "warning"
+reportOptionalMemberAccess = "warning"
+reportAttributeAccessIssue = "warning"
+reportReturnType = "warning"
+reportOperatorIssue = "warning"
+reportTypedDictNotRequiredAccess = "warning"
+reportCallIssue = "warning"
+reportAssignmentType = "warning"
+reportOptionalIterable = "warning"
+reportUnusedExpression = "warning"

@@ -7,10 +7,10 @@ from typing import TypedDict
 
 import pytest
 from conftest import make_pdf, nb_url, wait_for
+from langchain_core.documents import Document
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
-from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START, StateGraph
 
@@ -252,9 +252,10 @@ def test_a_report_keeps_what_it_cost_whether_it_succeeds_or_fails(client, monkey
 
 def test_a_chat_turn_keeps_what_it_cost_including_calls_that_streamed(client, monkeypatch):
     """The streamed reply carries no price (langchain_openrouter drops it); it is looked up by generation id instead."""
+    from test_chat import ScriptedModel
+
     from podcast_generation.agents.qa_chat import tools as qa_tools
     from podcast_generation.services import chat
-    from test_chat import ScriptedModel
 
     add_ready_source(client, monkeypatch)
     streamed = AIMessage(content="Work without distraction.", response_metadata={"id": "gen-streamed"})
@@ -493,8 +494,9 @@ def test_a_reports_digest_counts_towards_it(client, monkeypatch):
 
 def test_a_chat_counts_the_agent_the_judge_and_the_chats_name(client, monkeypatch):
     """The agent's reply streamed (priced by lookup), the grounding judge is a raw SDK call, the title a plain model call."""
-    from podcast_generation.agents.qa_chat import tools as qa_tools
     from test_chat import ScriptedModel
+
+    from podcast_generation.agents.qa_chat import tools as qa_tools
 
     add_ready_source(client, monkeypatch)
     monkeypatch.setattr(qa_tools, "_search_chunks", lambda slugs, query, seen, top_n=8: ([], []))

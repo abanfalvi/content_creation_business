@@ -8,7 +8,8 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
 from podcast_generation import data_store
-from podcast_generation.agents.visual_specialists.infographic_workflow import infographic_gen, state as workflow_state
+from podcast_generation.agents.visual_specialists.infographic_workflow import infographic_gen
+from podcast_generation.agents.visual_specialists.infographic_workflow import state as workflow_state
 from podcast_generation.agents.visual_specialists.infographic_workflow.img_gen_tools import AspectRatio
 from podcast_generation.services import db, infographic_creation, llm_usage, notebooks, sources
 from podcast_generation.settings import project_path

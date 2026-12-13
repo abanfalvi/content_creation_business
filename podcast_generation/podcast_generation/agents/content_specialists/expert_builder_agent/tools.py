@@ -1,18 +1,19 @@
-from podcast_generation import data_store
-from podcast_generation.settings import SKILLS_DIR
-from langgraph.types import Command
-from langchain_core.messages import ToolMessage
-from langchain.tools import tool, ToolRuntime
-import frontmatter, os
-from typing import List
+import os
 from pathlib import Path
+from typing import List
 
+import frontmatter
+from langchain.tools import ToolRuntime, tool
+from langchain_core.messages import ToolMessage
+from langgraph.types import Command
+
+from podcast_generation import data_store
 from podcast_generation.book_preprocessing.source_meta import is_indexed, read_book
+from podcast_generation.settings import SKILLS_DIR
 
-from .state import ExpertBuilderState
 from ..compaction import compact_context
 from ..utils import get_book_path
-
+from .state import ExpertBuilderState
 
 COMPRESSION_PROMPT = """You are the memory compressor for an Expert Profile Builder agent. The agent is
 building the persona document of an anonymous expert (expertise, core arguments, voice,
@@ -184,7 +185,7 @@ class ExpertProfileTools:
 
         data_store.write_text(rel, new_content)
 
-        return "Persona updated!"          
+        return "Persona updated!"
 
     @tool
     @staticmethod

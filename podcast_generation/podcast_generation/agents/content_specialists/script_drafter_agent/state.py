@@ -1,6 +1,7 @@
+from typing import Literal
+
 from langchain.agents import AgentState
 from typing_extensions import NotRequired
-from typing import Literal
 
 ScriptDrafterStep = Literal["edit_script", "read_personas", "retrieve_content"]
 

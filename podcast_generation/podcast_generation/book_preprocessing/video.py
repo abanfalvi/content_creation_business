@@ -167,7 +167,7 @@ def _probe_silences(ffmpeg: str, audio: Path) -> tuple[float, list[float]]:
     duration = int(stamp[1]) * 3600 + int(stamp[2]) * 60 + float(stamp[3]) if stamp else 0.0
     starts = [float(x) for x in re.findall(r"silence_start: (-?\d+(?:\.\d+)?)", log)]
     ends = [float(x) for x in re.findall(r"silence_end: (\d+(?:\.\d+)?)", log)]
-    return duration, [(s + e) / 2 for s, e in zip(starts, ends)]
+    return duration, [(s + e) / 2 for s, e in zip(starts, ends, strict=False)]
 
 
 def split_audio(audio: Path, out_dir: Path) -> list[tuple[float, Path]]:
@@ -186,7 +186,7 @@ def split_audio(audio: Path, out_dir: Path) -> list[tuple[float, Path]]:
     parts = sorted(out_dir.glob("part_*.mp3"))
     if proc.returncode != 0 or len(parts) != len(cuts) + 1:
         raise VideoError(f"The audio could not be split: {proc.stderr.strip()[-200:]}")
-    return list(zip([0.0, *cuts], parts))
+    return list(zip([0.0, *cuts], parts, strict=False))
 
 
 # Transcription --------------------------------------------------------------------
@@ -316,4 +316,4 @@ async def transcribe_audio(
     texts = await _transcribe_parts([path for _, path in pieces], on_progress)
     if not any(t.split() for t in texts):
         raise VideoError("No speech was found in this video.")
-    return build_transcript(title, channel, url, duration, [(start, text) for (start, _), text in zip(pieces, texts)])
+    return build_transcript(title, channel, url, duration, [(start, text) for (start, _), text in zip(pieces, texts, strict=False)])

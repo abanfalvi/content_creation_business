@@ -1,45 +1,56 @@
+import base64
 import json
 import logging
 import os
 import re
 import uuid
 from functools import cache
-from string import Template
-import base64
-from typing import Any, Dict, List
 from pathlib import Path
+from string import Template
+from typing import Any, Dict, List
 
-from langchain_core.messages import HumanMessage, SystemMessage
-from openrouter import OpenRouter
-from openrouter.components import DecisionsResponse, DecisionsScoreAnswer
-from langgraph.graph import StateGraph, START, END
 from langchain_classic.retrievers import MergerRetriever
 from langchain_core.documents import Document
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openrouter import ChatOpenRouter
+from langgraph.graph import END, START, StateGraph
+from openrouter import OpenRouter
+from openrouter.components import DecisionsResponse, DecisionsScoreAnswer
 
 from podcast_generation import data_store
-from podcast_generation.settings import project_path
-from podcast_generation.book_preprocessing.source_meta import is_indexed
 from podcast_generation.book_preprocessing.combined import members_of
+from podcast_generation.book_preprocessing.source_meta import is_indexed
 from podcast_generation.book_preprocessing.store import summaries_vector_store, vector_store
 from podcast_generation.reranker import OpenRouterRerank
-
 from podcast_generation.services import llm_usage
+from podcast_generation.settings import project_path
 
-from .img_gen_tools import generate_image
-from .image_rubric import (
-    RUBRIC_DIMENSIONS, CRITICAL_DIMENSIONS, PASS_AVERAGE_SCORE, MIN_DIMENSION_SCORE, CRITICAL_MIN_SCORE,
-    DIMENSION_FOCUS, parse_vlm_scores, score_question, vlm_prompt,
-)
-from .brief import Brief, MAX_LABEL_CHARS, MAX_SECTIONS, MAX_VALUE_CHARS, parse_brief
-from .state import InfographicWorkflowState
-
-from ...models import (
-    track, track_call, set_span_details, versioned_prompt, link_prompts,
-    PROMPT_ENHANCER_MODEL, IMG_CRITIC_DECISION_MODEL, IMG_CRITIC_MODEL,
-)
-from .utils import checkpointer
 from ...content_specialists.utils import get_book_path
+from ...models import (
+    IMG_CRITIC_DECISION_MODEL,
+    IMG_CRITIC_MODEL,
+    PROMPT_ENHANCER_MODEL,
+    link_prompts,
+    set_span_details,
+    track,
+    track_call,
+    versioned_prompt,
+)
+from .brief import MAX_LABEL_CHARS, MAX_SECTIONS, MAX_VALUE_CHARS, Brief, parse_brief
+from .image_rubric import (
+    CRITICAL_DIMENSIONS,
+    CRITICAL_MIN_SCORE,
+    DIMENSION_FOCUS,
+    MIN_DIMENSION_SCORE,
+    PASS_AVERAGE_SCORE,
+    RUBRIC_DIMENSIONS,
+    parse_vlm_scores,
+    score_question,
+    vlm_prompt,
+)
+from .img_gen_tools import generate_image
+from .state import InfographicWorkflowState
+from .utils import checkpointer
 
 log = logging.getLogger(__name__)
 
@@ -119,7 +130,7 @@ def _retrieve_prompt_context(query: str, source_titles: List[str], chapter: str 
         docs = _search_passages(flt, query)
         results = [_passage(doc) for doc in docs]
         if members:  # say which source each passage is from, so the claim is attributed to the right one
-            for item, doc in zip(results, docs):
+            for item, doc in zip(results, docs, strict=False):
                 item["Source"] = doc.metadata.get("Title", "")
         combined_results.append(results)
     return combined_results

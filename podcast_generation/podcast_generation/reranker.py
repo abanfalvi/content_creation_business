@@ -15,7 +15,6 @@ from openrouter.errors import TooManyRequestsResponseError
 from podcast_generation.agents.models import set_span_details, track_call
 from podcast_generation.services import llm_usage
 
-
 RERANK_MODEL = "cohere/rerank-5-fast"
 
 

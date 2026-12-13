@@ -3,10 +3,10 @@
 The collections are named after the index version (index_version.py), so a new embedding model or chunker
 starts empty instead of mixing its vectors with the old ones; collections of an older version stay on disk, unused.
 """
-from podcast_generation.settings import CHROMA_DIR
 import logging
-import time
 from typing import List
+
+from podcast_generation.settings import CHROMA_DIR
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ def backfill_book_slugs(vector_store: Chroma = vector_store) -> int:
     """Add `book_slug` to chunks ingested before that field existed. Returns how many were updated."""
     got = vector_store.get(include=["metadatas"])
     ids, metadatas = [], []
-    for id_, meta in zip(got["ids"], got["metadatas"]):
+    for id_, meta in zip(got["ids"], got["metadatas"], strict=False):
         if "book_slug" not in meta and meta.get("Title"):
             ids.append(id_)
             metadatas.append({**meta, "book_slug": get_book_path(meta["Title"])})

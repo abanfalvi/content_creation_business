@@ -1,12 +1,13 @@
 """Split a book's Markdown into chunks and tag them with chapter + context metadata."""
-from tqdm import tqdm
-from pathlib import Path
+import json
+import re
 from bisect import bisect_right
-import json, re
+from pathlib import Path
 from typing import Any
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from tqdm import tqdm
 
 from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.book_preprocessing.context import create_chunk_surrounding_summaries
@@ -82,7 +83,7 @@ def _label_by_time(chunks: list[Document], transcript: str) -> None:
 
 
 async def chunk_document(md_path: str, book_title: str, author: str):
-    with open(md_path, "r", encoding="utf-8") as f:
+    with open(md_path, encoding="utf-8") as f:
         content = f.read()
 
     # Title is for display; book_slug is the key retrieval filters on (same slug as data/<slug>/).

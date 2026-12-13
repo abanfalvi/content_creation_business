@@ -1,9 +1,9 @@
 from dataclasses import dataclass
 
-from langchain.tools import tool, ToolRuntime
+from langchain.tools import ToolRuntime, tool
 
 from podcast_generation import data_store
-from podcast_generation.book_preprocessing.source_meta import is_indexed, read_book, read_meta
+from podcast_generation.book_preprocessing.source_meta import is_indexed, read_meta
 
 
 @dataclass

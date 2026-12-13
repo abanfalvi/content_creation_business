@@ -3,33 +3,28 @@ import os
 from pathlib import Path
 from typing import Any
 
-from podcast_generation import data_store
-
-from langchain_openrouter import ChatOpenRouter
-from langchain.agents import create_agent, AgentState
-from langgraph.runtime import Runtime
-from langchain_core.messages import HumanMessage
-
-from langchain.agents.middleware import ModelFallbackMiddleware, AgentMiddleware, after_agent
 from deepagents import FilesystemMiddleware
 from deepagents.backends import FilesystemBackend
-
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware, after_agent
+from langchain_core.messages import HumanMessage
+from langchain_openrouter import ChatOpenRouter
+from langgraph.runtime import Runtime
 from openrouter import OpenRouter
 from openrouter.components import (
-    # request side
-    DecisionsRequest, Questions, State,
-    DecisionsNoulQuestion, DecisionsNoulQuestionTypedDict,
-    # response side
-    DecisionsResponse,
     DecisionsNoulAnswer,
+    DecisionsNoulQuestionTypedDict,
+    # request side
+    DecisionsResponse,
 )
 
-from .state import ScriptPlannerState
-from ...models import SCRIPT_PLANNER_MODEL, track, track_call, DECISION_JUDGE, versioned_prompt, prompt_link
-from ..utils import checkpointer, get_book_path
+from podcast_generation import data_store
 from podcast_generation.services import llm_usage
 from podcast_generation.services.formats import plan_criteria
 
+from ...models import DECISION_JUDGE, SCRIPT_PLANNER_MODEL, prompt_link, track, track_call, versioned_prompt
+from ..utils import checkpointer, get_book_path
+from .state import ScriptPlannerState
 
 SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("script_planner/system", Path(__file__).parent / "prompt.md")
 

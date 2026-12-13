@@ -325,8 +325,8 @@ by hand.
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/) (it fetches Python 3.13 if you don't have it), [Node.js](https://nodejs.org/) 20+
-(only to build the frontend), [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on your `PATH` (the grep tool and
-the script evaluators use it), and a reachable Postgres database.
+(only to build the frontend) and [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on your `PATH` (the grep tool and
+the script evaluators use it).
 
 ```bash
 uv sync                                   # creates .venv from uv.lock and installs the project (editable)
@@ -337,16 +337,16 @@ ffmpeg for audio editing comes from `static_ffmpeg` (downloaded on first use). D
 (pinned) and `uv.lock`; change them with `uv add` / `uv remove` rather than editing the venv by hand, because
 `uv sync` removes anything not declared.
 
-Create `.env` in the project root (the folder containing `pyproject.toml`) with the variables below. It is found
-from the package location, so the app works from any directory. Set `PODCAST_HOME` in the real environment to use a
-different root for `.env`, `data/` and the other runtime folders.
+Create `.env` in the project root (the folder containing `pyproject.toml`) with the variables below — `.env.example`
+is a ready-made template. It is found from the package location, so the app works from any directory. Set `PODCAST_HOME` in
+the real environment to use a different root for `.env`, `data/` and the other runtime folders. The server checks the required
+keys at startup (and logs which optional integrations are not configured) instead of failing halfway through a job.
 
 | Variable | Used for |
 |---|---|
 | `OPENROUTER_API_KEY` | every LLM, embedding, rerank, TTS and image call |
-| `MINERU_API_KEY` / `DATALAB_API_KEY` | PDF parsing during ingestion (MinerU runs on Datalab) |
+| `DATALAB_API_KEY` | PDF parsing during ingestion (MinerU runs on Datalab) |
 | `E2B_API_KEY` | the sandboxes that render diagrams and run demos (`E2B_TEMPLATE` / `E2B_DEMO_TEMPLATE` name the templates) |
-| `POSTGRES_URI` | the app's database connection |
 | `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_CONSOLE_LOGGING_LEVEL` | tracing (Opik is configured from the environment; the project name `podcast_generation` is set in `settings.py`) |
 | `DATA_STORE` | optional: `hf://buckets/<namespace>/<bucket>[/<prefix>]` to keep `data/` in a Hugging Face bucket instead of the local folder (see below) |
 

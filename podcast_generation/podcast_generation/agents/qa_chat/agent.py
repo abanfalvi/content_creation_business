@@ -2,13 +2,13 @@ import re
 from pathlib import Path
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentMiddleware, dynamic_prompt, ModelFallbackMiddleware
+from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware, dynamic_prompt
 from langchain_core.messages import HumanMessage
 from langchain_openrouter import ChatOpenRouter
 from langgraph.config import get_config
 
 from ...services import figures
-from ..models import CHAT_MODEL, track, FALLBACK_MODEL, versioned_prompt, prompt_link
+from ..models import CHAT_MODEL, FALLBACK_MODEL, prompt_link, track, versioned_prompt
 from .guardrail import check_grounding, is_feedback
 from .tools import MODES, QAChatAgentTools, mode_of
 

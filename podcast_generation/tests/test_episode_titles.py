@@ -5,7 +5,14 @@ import pytest
 from conftest import nb_url, wait_for
 from test_combined import HABITS, WORK, write_source
 from test_generation import (  # noqa: F401  (digests is an autouse fixture: it must be importable here too)
-    SCRIPT, ScriptedGraph, add_ready_source, audio_gate, await_gate, digests, job, script_gate,
+    SCRIPT,
+    ScriptedGraph,
+    add_ready_source,
+    audio_gate,
+    await_gate,
+    digests,
+    job,
+    script_gate,
 )
 
 from podcast_generation.services import chat, formats, generation

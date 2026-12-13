@@ -1,4 +1,4 @@
-from typing import TypedDict, Literal, Optional, List, get_args
+from typing import List, Literal, Optional, TypedDict, get_args
 
 from typing_extensions import NotRequired
 

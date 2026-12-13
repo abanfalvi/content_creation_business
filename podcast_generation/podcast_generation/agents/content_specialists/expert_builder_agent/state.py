@@ -1,6 +1,7 @@
+from typing import Literal
+
 from langchain.agents import AgentState
 from typing_extensions import NotRequired
-from typing import Literal
 
 ExpertBuilderStep = Literal["retrieve_content", "read_persona", "edit_persona"]
 

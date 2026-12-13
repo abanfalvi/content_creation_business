@@ -1,18 +1,21 @@
-import hashlib, os, re, uuid
-from typing import Any, Iterable, Sequence, Literal
+import hashlib
+import os
+import re
+import uuid
+from typing import Any, Iterable, Literal, Sequence
 
 from langchain.tools import ToolRuntime, tool
 from langchain_classic.retrievers import MergerRetriever
 from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from .grep import PASSAGES_PER_PAGE, GrepError, Passage, compile_pattern, grep
-from .guardrail import is_feedback
 from ...book_preprocessing.source_meta import read_book, read_meta
 from ...book_preprocessing.store import summaries_vector_store, vector_store
 from ...book_preprocessing.video import MAX_TITLE_CHARS, split_transcript
 from ...reranker import OpenRouterRerank
 from ...services import figures, preferences
+from .grep import PASSAGES_PER_PAGE, GrepError, Passage, compile_pattern, grep
+from .guardrail import is_feedback
 
 TOP_N = 9
 

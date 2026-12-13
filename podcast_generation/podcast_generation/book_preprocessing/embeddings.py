@@ -11,7 +11,6 @@ log = logging.getLogger(__name__)
 from podcast_generation.agents.models import set_span_details, track_call
 from podcast_generation.services import llm_usage
 
-
 # Passages are CHUNK_SIZE (index_version.py) characters, about 500 tokens, and an embedding model silently ignores
 # whatever is past its context: all-minilm-l6-v2 read only the first ~256 tokens, so the back of every passage was
 # never searchable. EMBEDDING_MAX_TOKENS is the model's context; tests/test_index_version.py checks a passage fits.

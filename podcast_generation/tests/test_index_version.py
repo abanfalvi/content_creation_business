@@ -10,7 +10,6 @@ from podcast_generation.book_preprocessing.embeddings import EMBEDDING_MAX_TOKEN
 from podcast_generation.book_preprocessing.index_version import CHUNK_SIZE, INDEX_VERSION, collection_name
 from podcast_generation.services import db, reindex, sources
 
-
 # --- passages must fit the embedding model --------------------------------------------------------
 
 def test_a_passage_fits_the_embedding_models_context():
