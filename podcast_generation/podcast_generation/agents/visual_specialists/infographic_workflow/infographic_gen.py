@@ -25,7 +25,6 @@ from podcast_generation.reranker import OpenRouterRerank
 from podcast_generation.services import llm_usage
 from podcast_generation.settings import project_path
 
-from ...content_specialists.utils import get_book_path
 from ...models import (
     IMG_CRITIC_DECISION_MODEL,
     IMG_CRITIC_MODEL,
@@ -36,6 +35,7 @@ from ...models import (
     track_call,
     versioned_prompt,
 )
+from ...utils import get_book_path
 from .brief import MAX_LABEL_CHARS, MAX_SECTIONS, MAX_VALUE_CHARS, Brief, parse_brief
 from .image_rubric import (
     CRITICAL_DIMENSIONS,

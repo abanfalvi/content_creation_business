@@ -9,7 +9,7 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from tqdm import tqdm
 
-from podcast_generation.agents.content_specialists.utils import get_book_path
+from podcast_generation.agents.utils import get_book_path
 from podcast_generation.book_preprocessing.context import create_chunk_surrounding_summaries
 from podcast_generation.book_preprocessing.index_version import CHUNK_SIZE, INDEX_VERSION
 from podcast_generation.book_preprocessing.toc import extract_toc_titles, match_toc_to_headers

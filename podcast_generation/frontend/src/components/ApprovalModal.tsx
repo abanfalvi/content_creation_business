@@ -31,10 +31,15 @@ export default function ApprovalModal({ job, title, onClose, onDecided }: Props)
   const isScript = gate.type === 'script'
 
   async function decide(approved: boolean) {
+    const text = feedback.trim()
+    if (!approved && !text) {
+      setError('Say what needs to change — a rejection without feedback cannot be acted on.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      await api.decide(job.id, approved, feedback.trim())
+      await api.decide(job.id, approved, text)
       onDecided()
       onClose()
     } catch (e) {
@@ -73,9 +78,14 @@ export default function ApprovalModal({ job, title, onClose, onDecided }: Props)
 
       {asking && (
         <label className="feedback">
-          <span>{isScript ? 'What should change in the script?' : 'What should change in the audio?'}</span>
+          <span>
+            {isScript ? 'What should change in the script?' : 'What should change in the audio?'}{' '}
+            <b className="bad" aria-hidden="true">*</b>
+          </span>
           <textarea
             autoFocus
+            required
+            aria-required="true"
             rows={4}
             value={feedback}
             placeholder={isScript ? 'e.g. Open with the story, keep the intro shorter, cover the counter-argument.' : 'e.g. The expert is too quiet and the pause before the second segment is too long.'}

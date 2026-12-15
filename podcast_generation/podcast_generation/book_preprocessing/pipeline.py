@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import Callable
 
 from podcast_generation import data_store
-from podcast_generation.agents.content_specialists.utils import get_book_path
+from podcast_generation.agents.utils import get_book_path
 
 from .chunking import chunk_document
 from .index_version import INDEX_VERSION
+from .injection_check import check_source_text
 from .pdf_parsing import parse_pdf
 from .source_meta import FULL_TEXT_MAX_WORDS, book_file, count_words, read_meta, update_meta, write_meta
 from .store import delete_book_vectors, populate_vector_db
@@ -44,6 +45,8 @@ async def preprocess_book(
         on_stage("Reading the PDF")
 
         await parse_pdf(str(pdf_path), str(md_path), with_bookmark=True)
+    on_stage("Checking for prompt injection")
+    await check_source_text(md_path, title)  # raises, and deletes the text, if it tries to instruct an AI
     write_meta(slug, kind="pdf", title=title, indexed=True)
     await _index(md_path, title, author, on_stage)
     update_meta(slug, index_version=INDEX_VERSION)  # only once indexing worked: a half-built index stays stale
@@ -109,6 +112,8 @@ async def preprocess_video(
             )
         md_path.write_text(transcript, encoding="utf-8")
 
+    on_stage("Checking for prompt injection")  # a short transcript is read whole by the agents, so it is checked too
+    await check_source_text(md_path, title)
     words = count_words(md_path.read_text(encoding="utf-8"))
     indexed = words > FULL_TEXT_MAX_WORDS
     write_meta(slug, kind="youtube", title=title, video_id=vid, url=url, channel=channel, words=words, indexed=indexed)

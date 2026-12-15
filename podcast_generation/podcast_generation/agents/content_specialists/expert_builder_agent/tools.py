@@ -11,8 +11,8 @@ from podcast_generation import data_store
 from podcast_generation.book_preprocessing.source_meta import is_indexed, read_book
 from podcast_generation.settings import SKILLS_DIR
 
+from ...utils import get_book_path
 from ..compaction import compact_context
-from ..utils import get_book_path
 from .state import ExpertBuilderState
 
 COMPRESSION_PROMPT = """You are the memory compressor for an Expert Profile Builder agent. The agent is
@@ -47,7 +47,7 @@ preamble, or a closing remark.
 
 ### Task and scope
 Two or three lines: the source title and what the agent was asked to produce or change. If a
-director or reviewer message changed the task (for example persona feedback), say so here
+workflow or reviewer message changed the task (for example persona feedback), say so here
 and point to the section that holds the details. If the task message has an "# Episode brief"
 section (a format and the user's custom instructions), copy that section into this one word for
 word: it is lost with the transcript otherwise, and it governs the whole persona.
@@ -106,7 +106,7 @@ called finished. Phrase each as a question and add where to look:
 - Frameworks, examples or objections the source probably develops further that the agent has
   not yet read.
 - Conflicts between sources not yet resolved.
-- Open feedback: every unresolved instruction from the director or a reviewer. Keep the
+- Open feedback: every unresolved instruction from the workflow or a reviewer. Keep the
   wording close to the original, because the agent must act on it, and mark each as
   addressed or not addressed. Do not drop or soften any.
 

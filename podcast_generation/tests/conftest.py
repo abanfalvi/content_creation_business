@@ -51,6 +51,14 @@ def no_grounding_judge(monkeypatch):
     monkeypatch.setattr(guardrail, "_grounded_probability", lambda judged: None)
 
 
+@pytest.fixture(autouse=True)
+def no_injection_judge(monkeypatch):
+    """The ingestion injection check is a decision-model call too: tests rule the text safe unless they supply their own verdict."""
+    from podcast_generation.book_preprocessing import injection_check
+
+    monkeypatch.setattr(injection_check, "safe_probability", lambda title, text, part: 0.99)
+
+
 @pytest.fixture()
 def client(tmp_path):
     """A test client with a fresh database and one notebook, whose id is `client.nb`."""

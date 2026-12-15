@@ -11,8 +11,8 @@ from langchain_openrouter import ChatOpenRouter
 from pydantic import BaseModel, Field, model_validator
 
 from podcast_generation import data_store
-from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.agents.models import DIGEST_MODEL, langchain_callbacks, track_call
+from podcast_generation.agents.utils import get_book_path
 
 
 @track_call(name="digest.llm_call", tags=["digest"])

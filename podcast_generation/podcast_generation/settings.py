@@ -24,7 +24,8 @@ CHROMA_DIR = PROJECT_ROOT / "podcast_books_db"      # vector store of ingested b
 TMP_DIR = PROJECT_ROOT / "tmp"                      # scratch space (per-turn TTS clips)
 MCP_TOKEN_PATH = PROJECT_ROOT / ".mcp_tokens.json"  # cached OAuth tokens for the MCP servers
 UPLOAD_DIR = PROJECT_ROOT / "uploads"               # source PDFs as uploaded in the web app
-APP_DB_PATH = PROJECT_ROOT / "app.db"               # web app records: sources, chat sessions, jobs, episodes
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024  # per uploaded source PDF
+APP_DB_PATH = PROJECT_ROOT / "app.db"              # web app records: sources, chat sessions, jobs, episodes
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"  # built React app, served by the API when present
 
 # E2B sandbox template the audio engineer agent edits in (Remotion pre-installed).

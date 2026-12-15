@@ -38,8 +38,8 @@ Three ideas run through the whole design:
    The planner cites line numbers, the drafter only writes what the plan supports, and independent evaluators check
    the result against the source. Chat answers carry `[[ref]]` citations to the passages they used, and a guardrail
    checks the answer's grounding.
-2. **Directors route, specialists work.** Each stage has a *director* agent that does no creative work itself. It
-   decides which *specialist* runs next and passes feedback along.
+2. **Graphs route, specialists work.** The episode pipeline is a hardcoded LangGraph graph that decides which
+   *specialist* runs next and passes feedback along; the specialists do all of the creative work.
 3. **Everything is a background job with a status.** Ingestion, episode generation, reports and infographics all run
    async; the UI polls and shows progress stages. Human gates (script approval) are LangGraph interrupts that survive
    a server restart.
@@ -138,39 +138,37 @@ to keep each claim attributed to its own source. The job stores the member slugs
 
 **Episode formats.** A generation can pick a format (deep dive, critical overview, debate, brief, custom — the markdown
 files in [content_specialists/formats/](podcast_generation/agents/content_specialists/formats/)) plus free-form custom
-instructions. Together they form the run's *brief*, written to `data/<slug>/episode_brief.md`; the director appends it
+instructions. Together they form the run's *brief*, written to `data/<slug>/episode_brief.md`; the workflow appends it
 to each specialist's query and the evaluators see it. The default format with no instructions writes no file, so such a
 run is exactly the plain pipeline. The episode also gets a short LLM-written title.
 
-Before the director starts, a new generation job builds the **book digest** (`digest_book` in
+Before the workflow starts, a new generation job builds the **book digest** (`digest_book` in
 [digest.py](podcast_generation/book_preprocessing/digest.py)), because only the expert builder and the planner read it, so
 ingestion and chat don't pay for it. A map/reduce pass over the whole source builds a line-cited map: thesis,
 structure, frameworks, examples, objections, verbatim author quotes. Quotes are verified against the text, and the
 digest is skipped if the source file hasn't changed since the last one. Output: `data/<slug>/book_digest.md`.
 
-The **Content Director** ([director/](podcast_generation/agents/content_specialists/director/)) sequences the
-specialists. Each of its tool calls sets `active_agent` in the state, and a middleware swaps in the
-prompt and the *only* tools allowed for that step. So a run chains itself through the stages from the first step.
+The **script workflow** ([script_workflow.py](podcast_generation/agents/content_specialists/script_workflow.py))
+is a hardcoded LangGraph graph — no routing agent — that chains the specialists through the stages:
 
 ```
-build_expert_profile ─► review_expert_profile ─► draft_script ─► human_review
- (Expert Builder)      (director checks the     (Planner, then    │ approve ─► done
-                        persona against a        Drafter)         │ reject  ─► feedback back to the
-                        fails the check ─┘                          └────────────  director, which re-routes
+call_expert_builder ─► call_script_drafter ─► human_review
+ (Expert Builder)       (Planner, then      │ approve ─► done
+                         Drafter)            └ reject ─► feedback back to the drafter
+                                               (the replan judge may rebuild the plan first)
 ```
 
 - **Expert Profile Builder** reads the source digest first, then retrieves and reads further passages,
   and writes `expert_persona.md`: an *anonymous* expert (Expertise, Core arguments, Voice, Signature
-  material, Likely pushback), grounded in the source. The director then reviews the persona against an
-  explicit checklist (anonymous, every claim traceable to the source, all five sections, consistent,
-  enough material to write dialogue) and either sends it back with specific criticism or moves on.
+  material, Likely pushback), grounded in the source. The persona is anonymous: no name, title, employer or invented
+  claims — everything traces back to the source.
 - **Script Planner** does *all* of the source research. It reads the whole source in windows, keeps working
   notes, and writes `script_plan.md`: thesis, cold-open candidates, setup, four to six main segments
   (one idea each, with self-contained evidence), a counterargument ("the turn"), a practical close and outro takeaways.
   **Every piece of evidence ends with a line citation** like `[L120-135]`. An automated check
   (an LLM judge via OpenRouter's decisions endpoint) scores whether the plan is finished, complete and cited,
-  and sends the planner back for up to three attempts. The planner runs only when no plan exists, or when the
-  director asks for `replan=true` (after a persona change, or feedback that the episode covers the wrong ideas).
+  and sends the planner back for up to three attempts. The planner runs when no plan exists, or when the replan
+  judge decides that a rejected draft's feedback calls for rebuilding it.
 - **Script Drafter** turns the plan plus the host persona (`data/host_persona.md`, shared by every episode)
   and the expert persona into `script.md`, built up segment by segment. The script is plain
   `**Speaker:** line` turns because the audio stage parses it directly. It is not supposed to research:
@@ -184,8 +182,9 @@ build_expert_profile ─► review_expert_profile ─► draft_script ─► hum
   findings (fidelity > structure > depth) into one set of instructions and sends them back to the drafter,
   for at most two rounds.
 - **Human review.** The run then pauses with the script on screen. Approve it, or reject it with feedback.
-  The director reads the feedback and decides where the problem lives: the persona (rebuild it, then
-  replan), the plan (replan), or the prose (redraft from the existing plan).
+  The **replan judge** — an LLM judge via OpenRouter's decisions endpoint — reads the feedback against the plan
+  and decides whether the plan itself is rebuilt or only the script is re-drafted. The feedback always reaches
+  the drafter; the persona is not rebuilt.
 
 **Context compaction.** The Expert Builder and Script Drafter each have a `compact_context_window` tool. When
 their context grows long they call it, and a cheap model replaces the whole history with a structured memory
@@ -195,7 +194,7 @@ steps). The agent chooses when to do it, rather than a middleware trimming at a 
 ### 4. Production: from script to audio
 
 `speech_gen_workflow` ([speech_generation.py](podcast_generation/agents/production_specialists/speech_generation.py))
-is a plain LangGraph graph rather than a director:
+is a plain LangGraph graph:
 
 1. **Generate**: each `**Speaker:**` turn is voiced with an OpenRouter TTS model (one voice for the host
    "Jordan", one for the expert), joined with short pauses, and saved to `data/<slug>/audio_contents/`.
@@ -237,7 +236,7 @@ script line, so lookups run in a small thread pool). Totals are stored per noteb
 - Each tier checkpoints to its own SQLite file in `checkpoints/` (content, production, chat).
 - The web app's own records are in `app.db`: `notebooks`, `sources`, `sessions` (chats), `jobs`, `episodes`, `reports`,
   `infographics`, `figures`, `preferences`.
-- Generating an episode is a *job*. Its id is the LangGraph thread id of the director, and each specialist gets a
+- Generating an episode is a *job*. Its id is the LangGraph thread id of the content workflow, and each specialist gets a
   child thread such as `<id>::expert_builder`. A job runs content, then production, pausing only at the script's human gate.
 - Human gates are LangGraph interrupts. The Studio panel shows the script and sends your decision back,
   which resumes the graph. A job waiting for your approval survives a server restart; one that was mid-run does not
@@ -252,16 +251,17 @@ script line, so lookups run in a small thread pool). Totals are stored per noteb
 podcast_generation/
   agents/
     models.py                  which OpenRouter model each agent uses, Opik tracing, usage tracking helpers
+    utils.py                   get_book_path: the canonical slug every folder and index key uses
     qa_chat/                   the chat agent: two modes (QA / agent), citations, guardrail, grep, preference tools
     content_specialists/
-      director/                routes between the specialists (step config, review steps)
+      script_workflow.py      the LangGraph graph that sequences the specialists and judges replans
       expert_builder_agent/
       script_planner_agent/    writes the cited plan; verified by an LLM judge
       script_drafter_agent/    writes the script; revision_loop.py + evaluator_prompts/ check it
       formats/                 episode formats (deep_dive, critical_overview, debate, brief, custom)
       shared_tools.py          retrieve_info (vector search + rerank)
       compaction.py            the compact_context_window mechanism
-      utils.py                 SQLite checkpointer, get_book_path (the slug)
+      utils.py                 SQLite checkpointer, split_turns
     production_specialists/    speech_generation.py (TTS graph), audio engineer, voice tools
     visual_specialists/        diagram_creator (SVG, rendered), demo_creator (HTML in an E2B sandbox),
                                infographic_workflow (brief -> prompt -> image -> VLM rubric loop)
@@ -296,7 +296,7 @@ Every agent folder follows the same pattern, with everything specific to the age
 ```
 <agent>/
   agent.py          builds the agent (model, middleware, tools) and exports it
-  prompt.md         system prompt (directors can edit these at runtime)
+  prompt.md         system prompt
   tools.py          its tools
   state.py          its LangGraph state schema
   step_prompts.py   directors only: per-step prompts
@@ -378,8 +378,8 @@ uv run podcast-server        # then open http://127.0.0.1:8000
    conversation; the chat menu switches between them.
 4. **Generate.** Tick one or more sources and pick what to make in the Studio panel:
    - *Generate podcast* — choose an episode format (or custom) and instructions. The Studio shows progress and opens
-     a review dialog when the script is ready: approve it, or request changes with feedback and the director will
-     rework it. After approval the audio is produced and rubric-scored automatically.
+     a review dialog when the script is ready: approve it, or request changes with feedback and the workflow will
+     rework it, rebuilding the plan first when the feedback calls for it. After approval the audio is produced and rubric-scored automatically.
    - *Write report* — pick a report format; the markdown appears in the list when done (no approval).
    - *Create infographic* — pick an aspect ratio; poll the list while the critic loop draws and reviews it.
 

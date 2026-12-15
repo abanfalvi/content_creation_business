@@ -48,11 +48,26 @@ def test_rejects_non_pdf_corrupt_pdf_and_duplicates(client, monkeypatch):
     monkeypatch.setattr(sources, "preprocess_book", _fake_preprocess([]))
 
     assert "only PDF" in upload(client, "notes.txt", b"hello").json()[0]["error"]
-    assert "not a readable PDF" in upload(client, "bad.pdf", b"not a pdf").json()[0]["error"]
+    assert "not a readable PDF" in upload(client, "bad.pdf", b"%PDF-1.4\nthis is cut off").json()[0]["error"]
 
     upload(client)
     wait_for(lambda: client.get(nb_url(client, "sources")).json()[0]["status"] == "ready")
     assert "already in your sources" in upload(client).json()[0]["error"]
+
+
+def test_rejects_a_file_whose_content_is_not_a_pdf_whatever_its_name(client, monkeypatch):
+    monkeypatch.setattr(sources, "preprocess_book", _fake_preprocess([]))
+
+    assert "content is not a PDF" in upload(client, "text.pdf", b"just some text\n" * 20).json()[0]["error"]
+    assert "content is not a PDF" in upload(client, "program.pdf", b"MZ\x90\x00\x03\x00\x00\x00" + b"\x00" * 200).json()[0]["error"]
+
+
+def test_rejects_a_file_over_the_size_limit(client, monkeypatch):
+    monkeypatch.setattr(sources, "preprocess_book", _fake_preprocess([]))
+    monkeypatch.setattr(sources, "MAX_UPLOAD_BYTES", 1024)
+    monkeypatch.setattr("podcast_generation.api.routes.MAX_UPLOAD_BYTES", 1024)
+
+    assert "larger than the" in upload(client, "Big.pdf", make_pdf(4) + b" " * 4096).json()[0]["error"]
 
 
 def test_several_files_in_one_request(client, monkeypatch):

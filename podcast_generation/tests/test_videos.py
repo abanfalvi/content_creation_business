@@ -10,8 +10,8 @@ from test_chat import ScriptedModel, sse_events
 
 from podcast_generation.agents.content_specialists import shared_tools
 from podcast_generation.agents.content_specialists.expert_builder_agent.tools import ExpertProfileTools
-from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.agents.qa_chat import tools as qa_tools
+from podcast_generation.agents.utils import get_book_path
 from podcast_generation.book_preprocessing import pipeline, source_meta, video
 from podcast_generation.services import chat, db, generation, sources
 from podcast_generation.settings import DATA_DIR

@@ -41,6 +41,9 @@ dependencies = [
     "fastapi==0.162.5",
     "python-multipart==0.0.33",
     "pypdf==7.0.1",
+    # Upload content-type check. Both packages install a `magic` module and overwrite each other, so only one per platform:
+    "python-magic==0.4.27; sys_platform != 'win32'",      # needs the system libmagic
+    "python-magic-bin==0.4.14; sys_platform == 'win32'",  # bundles libmagic for Windows
     "uvicorn==0.54.0",
     "e2b>=2.64.0",
     "datalab-python-sdk>=0.10.0",

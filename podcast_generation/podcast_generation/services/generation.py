@@ -18,7 +18,6 @@ from . import chat, db, formats, llm_usage, notebooks, sources
 
 log = logging.getLogger(__name__)
 
-CONTENT_QUERY = "Build the expert and draft the episode"
 HOST_NAME = "Jordan"
 
 _EPISODE_TITLE_PROMPT = (
@@ -34,10 +33,7 @@ _TITLE_WORDS = 6
 _RUN_ARTIFACTS = ("expert_persona.md", "planner_notes.md", "script_plan.md", "script.md", formats.BRIEF_FILENAME)
 
 _ACTIVITY = {
-    "call_expert_builder_agent": "Building the expert profile",
-    "review_expert_profile": "Reviewing the expert profile",
     "call_script_drafter_agent": "Planning and drafting the script",
-    "full_flexibility": "Revising from your feedback",
     "human_review": "Preparing the script for your review",
 }
 
@@ -54,11 +50,11 @@ class GenerationError(Exception):
         self.status_code = status_code
 
 
-def get_content_director():
-    from podcast_generation.agents.content_specialists.director.agent import get_director_agent
+def get_script_workflow():
+    from podcast_generation.agents.content_specialists.script_workflow import get_script_gen_workflow
 
     with _build_lock:
-        return get_director_agent()
+        return get_script_gen_workflow()
 
 
 def get_production_workflow():
@@ -160,15 +156,18 @@ def _activity(job: dict) -> str:
     # Best effort and never blocking: skip it while a worker thread is still building the graph.
     if _build_lock.acquire(blocking=False):
         try:
-            from podcast_generation.agents.content_specialists.director.agent import get_director_agent
+            from podcast_generation.agents.content_specialists.script_workflow import get_script_gen_workflow
 
-            state = get_director_agent().get_state({"configurable": {"thread_id": job["id"]}})
-            step = (state.values or {}).get("active_agent")
+            state = get_script_gen_workflow().get_state({"configurable": {"thread_id": job["id"]}})
+            values = state.values or {}
+            step = values.get("active_agent")
+            if step == "call_script_drafter_agent" and values.get("feedback"):
+                return "Revising from your feedback"
         except Exception:  # noqa: BLE001
             step = None
         finally:
             _build_lock.release()
-    return _ACTIVITY.get(step, "Working on the script")
+    return _ACTIVITY.get(step, "Building the expert profile")
 
 
 # --- generate -------------------------------------------------------------------------------
@@ -355,8 +354,8 @@ def _stage(job: dict):
     config = {"configurable": {"thread_id": job["id"]}}
     if job["stage"] == "content":
         title = run_title(job)
-        first = {"messages": [("user", CONTENT_QUERY)], "active_agent": "call_expert_builder_agent", "book_title": title}
-        return get_content_director(), config, first
+        first = {"book_title": title}
+        return get_script_workflow(), config, first
 
     script_rel = f"{slug}/script.md"
     if not data_store.exists(script_rel):

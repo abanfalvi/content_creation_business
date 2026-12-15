@@ -21,7 +21,6 @@ SUITES = {
     "expert": ("EXPERT_BUILDER_MODEL", lambda out, source, case: checks.persona_scores(out["persona"], source, case)),
     "drafter": ("SCRIPT_DRAFTER_MODEL", lambda out, source, case: checks.script_scores(out["script"], source, case)),
     "judges": ("EVALUATOR_MODEL", lambda out, source, case: checks.judge_scores(out, case)),
-    "director": ("DIRECTOR_MODEL", lambda out, source, case: checks.decision_scores(out, case)),
     "report": ("REPORT_WRITER_MODEL", lambda out, source, case: checks.report_scores(out["report"], source, case)),
     "qa": ("CHAT_MODEL", lambda out, source, case: checks.qa_scores(out, case)),
     "infographic": ("PROMPT_ENHANCER_MODEL IMG_GEN_MODEL IMG_CRITIC_DECISION_MODEL IMG_CRITIC_MODEL",

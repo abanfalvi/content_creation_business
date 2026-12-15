@@ -1,6 +1,6 @@
 """The eval harness's own checks and isolation: no model calls and no Opik server."""
 from evals.harness import checks, prepare, workspace
-from podcast_generation.agents.content_specialists.utils import get_book_path
+from podcast_generation.agents.utils import get_book_path
 
 SOURCE = [
     "# Chapter 1",

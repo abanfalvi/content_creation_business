@@ -280,14 +280,6 @@ def judge_scores(output: dict, case: dict) -> list[ScoreResult]:
     return [r for r in results if r is not None]
 
 
-# --- content director -------------------------------------------------------------------------
-
-def decision_scores(output: dict, case: dict) -> list[ScoreResult]:
-    chosen = output.get("decision", "")
-    reason = f"chose '{chosen}', expected '{case['expected']}'. {output.get('feedback', '')}"
-    return [_flag("decision_correct", chosen == case["expected"], reason)]
-
-
 # --- report writer ----------------------------------------------------------------------------
 
 def report_scores(report: str, source: list[str], case: dict) -> list[ScoreResult]:

@@ -15,7 +15,7 @@ are given, and a different set of sources gets a different folder.
 from __future__ import annotations
 
 from podcast_generation import data_store
-from podcast_generation.agents.content_specialists.utils import get_book_path
+from podcast_generation.agents.utils import get_book_path
 
 from .source_meta import BOOK_FILENAME, book_rel, read_meta, write_meta
 

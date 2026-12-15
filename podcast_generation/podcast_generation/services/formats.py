@@ -7,7 +7,7 @@ Each format is a markdown file with front matter in `agents/content_specialists/
 - the body is the text the agents receive, and `plan_criteria` replaces the planner's "is this plan ready" criteria.
 
 A run's brief is those pieces plus the user's custom instructions, written to `data/<slug>/episode_brief.md` when the
-run starts. The agents read that one file: the director's tools append it to each specialist's query and the evaluators
+run starts. The agents read that one file: the workflow appends it to each specialist's query and the evaluators
 are given it. The default format with no instructions writes no file, so such a run is exactly the pipeline as it was.
 """
 from __future__ import annotations

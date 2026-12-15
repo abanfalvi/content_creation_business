@@ -14,8 +14,8 @@ from podcast_generation import data_store
 from podcast_generation.media import get_audio_segment
 from podcast_generation.settings import TMP_DIR, project_path
 
-from ..content_specialists.utils import get_book_path, split_turns
 from ..models import track
+from ..utils import get_book_path, split_turns
 from .audio_engineer_agent.agent import audio_engineer_agent
 from .audio_engineer_agent.state import RUBRIC_DIMENSIONS, RubricScores
 from .audio_engineer_agent.tools import kill_sandbox

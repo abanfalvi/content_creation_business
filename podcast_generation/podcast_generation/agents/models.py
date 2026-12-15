@@ -108,7 +108,6 @@ SCRIPT_DRAFTER_MODEL = "minimax/minimax-m3.1-flash"
 SCRIPT_PLANNER_MODEL = "minimax/minimax-m3.1-flash"
 EVALUATOR_MODEL = "z-ai/glm-5.3-flash"
 DIGEST_MODEL = "z-ai/glm-5.3-flash"
-DIRECTOR_MODEL = "deepseek/deepseek-v4-flash-0731"
 
 # Production specialists
 AUDIO_ENGINEER_MODEL = "xiaomi/mimo-v2.6-flash"

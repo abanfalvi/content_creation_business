@@ -87,7 +87,7 @@ def test_full_flow_with_a_rejected_script_and_a_rejected_audio(client, monkeypat
 
     content = ScriptedGraph(write_script, script_gate("**Jordan:** v2\n**Dr. Sam:** v2"), {"messages": []})
     production = ScriptedGraph(audio_gate(audio), lambda: audio_gate(audio), lambda: {"episode_result": str(audio)})
-    monkeypatch.setattr(generation, "get_content_director", lambda: content)
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: content)
     monkeypatch.setattr(generation, "get_production_workflow", lambda: production)
 
     started = client.post("/api/generate", json={"source_slug": "deep_work"})
@@ -142,7 +142,7 @@ def test_full_flow_with_a_rejected_script_and_a_rejected_audio(client, monkeypat
 def test_cannot_start_two_runs_for_one_source_or_an_unready_source(client, monkeypatch):
     add_ready_source(client, monkeypatch)
     content = ScriptedGraph(script_gate())
-    monkeypatch.setattr(generation, "get_content_director", lambda: content)
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: content)
 
     assert client.post("/api/generate", json={"source_slug": "missing"}).status_code == 404
     first = client.post("/api/generate", json={"source_slug": "deep_work"})
@@ -155,7 +155,7 @@ def test_a_run_that_skips_the_script_approval_never_reaches_production(client, m
     add_ready_source(client, monkeypatch)
     content = ScriptedGraph({"messages": []})  # the director "finishes" without ever asking for approval
     production = ScriptedGraph()
-    monkeypatch.setattr(generation, "get_content_director", lambda: content)
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: content)
     monkeypatch.setattr(generation, "get_production_workflow", lambda: production)
 
     job_id = client.post("/api/generate", json={"source_slug": "deep_work"}).json()["id"]
@@ -170,7 +170,7 @@ def test_agent_errors_fail_the_job_with_a_message(client, monkeypatch):
     def explode():
         raise RuntimeError("POSTGRES_URI is not set.")
 
-    monkeypatch.setattr(generation, "get_content_director", explode)
+    monkeypatch.setattr(generation, "get_script_workflow", explode)
     job_id = client.post("/api/generate", json={"source_slug": "deep_work"}).json()["id"]
     failed = wait_for(lambda: (j := job(client, job_id))["status"] == "failed" and j)
     assert failed["error"] == "POSTGRES_URI is not set."
@@ -182,7 +182,7 @@ def test_a_failed_run_can_be_deleted_but_a_running_one_cannot(client, monkeypatc
     def explode():
         raise RuntimeError("POSTGRES_URI is not set.")
 
-    monkeypatch.setattr(generation, "get_content_director", explode)
+    monkeypatch.setattr(generation, "get_script_workflow", explode)
     job_id = client.post("/api/generate", json={"source_slug": "deep_work"}).json()["id"]
     wait_for(lambda: job(client, job_id)["status"] == "failed")
 

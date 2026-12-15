@@ -5,6 +5,7 @@ from typing import Literal
 
 from datalab_sdk import AsyncDatalabClient, ConvertOptions
 
+
 async def parse_pdf(book_path: str, output_path: str, parse_mode: Literal["fast", "balanced"] = "fast", *, with_bookmark: bool = False, disable_img_extraction: bool = True):
     api_key = os.environ.get("DATALAB_API_KEY", "")
     async with AsyncDatalabClient(api_key=api_key) as client:

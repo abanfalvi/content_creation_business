@@ -4,7 +4,7 @@ import re
 import pytest
 from test_combined import write_source
 
-from podcast_generation.agents.content_specialists.utils import get_book_path
+from podcast_generation.agents.utils import get_book_path
 from podcast_generation.book_preprocessing import combined, digest
 from podcast_generation.book_preprocessing.digest import BookSynthesis, UnitDigest
 from podcast_generation.book_preprocessing.source_meta import book_file

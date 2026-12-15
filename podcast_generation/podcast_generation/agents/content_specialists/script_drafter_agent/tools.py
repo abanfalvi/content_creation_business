@@ -10,8 +10,8 @@ from langgraph.types import Command
 from podcast_generation import data_store
 from podcast_generation.settings import SKILLS_DIR
 
+from ...utils import get_book_path
 from ..compaction import compact_context
-from ..utils import get_book_path
 from .state import ScriptDrafterState
 
 COMPRESSION_PROMPT = """You are the memory compressor for a Script Drafter agent. The agent is writing a

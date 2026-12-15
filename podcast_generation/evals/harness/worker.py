@@ -84,7 +84,7 @@ def _assert_searchable(slug: str) -> None:
 def _prepare_run(job: dict, output: str) -> tuple[str, str]:
     """The source's slug and where the output goes. Removes an older output, so the agent starts without one."""
     from podcast_generation import data_store
-    from podcast_generation.agents.content_specialists.utils import get_book_path
+    from podcast_generation.agents.utils import get_book_path
 
     slug = get_book_path(job["book_title"])
     rel = f"{slug}/{output}"
@@ -121,7 +121,6 @@ SUITE_MODULES = {
     "expert": "content_specialists.expert_builder_agent.agent",
     "drafter": "content_specialists.script_drafter_agent.agent",
     "judges": "content_specialists.script_drafter_agent.revision_loop",
-    "director": "content_specialists.director.agent",
     "report": "report_specialists.report_writer.agent",
     "qa": "qa_chat.agent",
     "infographic": "visual_specialists.infographic_workflow.infographic_gen",
@@ -131,7 +130,7 @@ SUITE_MODULES = {
 def check(job: dict) -> dict:
     """No model calls: the workspace is isolated, the inputs are there and the agent imports."""
     from podcast_generation import data_store, settings
-    from podcast_generation.agents.content_specialists.utils import get_book_path
+    from podcast_generation.agents.utils import get_book_path
 
     importlib.import_module(_AGENTS + SUITE_MODULES[job["suite"]])
     for needed in (job.get("needs"),):
@@ -160,14 +159,14 @@ def check(job: dict) -> dict:
 
 
 def planner(job: dict) -> dict:
-    """The Script Planner, called the way `DirectorTools.call_script_drafter_agent` calls it."""
+    """The Script Planner, called the way `script_workflow.call_script_drafter_agent` calls it."""
     from podcast_generation import data_store
-    from podcast_generation.agents.content_specialists.director.tools import _with_brief
     from podcast_generation.agents.content_specialists.script_planner_agent.agent import (
         script_planner_agent,
     )
-    from podcast_generation.agents.content_specialists.utils import get_book_path
+    from podcast_generation.agents.content_specialists.script_workflow import _with_brief
     from podcast_generation.agents.models import SCRIPT_PLANNER_MODEL
+    from podcast_generation.agents.utils import get_book_path
 
     title = job["book_title"]
     slug = get_book_path(title)
@@ -194,11 +193,11 @@ def planner(job: dict) -> dict:
 def prepare(job: dict) -> dict:
     """Build what a fixture still lacks: a new PDF's text and chunks, the digest, the expert persona."""
     from podcast_generation import data_store
-    from podcast_generation.agents.content_specialists.director.tools import _with_brief
     from podcast_generation.agents.content_specialists.expert_builder_agent.agent import (
         expert_builder_agent,
     )
-    from podcast_generation.agents.content_specialists.utils import get_book_path
+    from podcast_generation.agents.content_specialists.script_workflow import _with_brief
+    from podcast_generation.agents.utils import get_book_path
     from podcast_generation.book_preprocessing.digest import digest_book_sync
     from podcast_generation.book_preprocessing.index_version import INDEX_VERSION
     from podcast_generation.book_preprocessing.pipeline import preprocess_book
@@ -235,10 +234,10 @@ def prepare(job: dict) -> dict:
 def expert(job: dict) -> dict:
     """The Expert Profile Builder, building a persona from nothing."""
     from podcast_generation import data_store
-    from podcast_generation.agents.content_specialists.director.tools import _with_brief
     from podcast_generation.agents.content_specialists.expert_builder_agent.agent import (
         expert_builder_agent,
     )
+    from podcast_generation.agents.content_specialists.script_workflow import _with_brief
     from podcast_generation.agents.models import EXPERT_BUILDER_MODEL
 
     slug, persona_rel = _prepare_run(job, "expert_persona.md")
@@ -256,10 +255,10 @@ def expert(job: dict) -> dict:
 def drafter(job: dict) -> dict:
     """The Script Drafter, its revision loop included, working from a frozen plan."""
     from podcast_generation import data_store, settings
-    from podcast_generation.agents.content_specialists.director.tools import _with_brief
     from podcast_generation.agents.content_specialists.script_drafter_agent.agent import (
         script_drafter_agent,
     )
+    from podcast_generation.agents.content_specialists.script_workflow import _with_brief
     from podcast_generation.agents.models import SCRIPT_DRAFTER_MODEL
 
     slug, script_rel = _prepare_run(job, "script.md")
@@ -313,43 +312,9 @@ def _altered(persona: str, job: dict) -> str:
     return persona
 
 
-def director(job: dict) -> dict:
-    """The Content Director's review of a persona: one model call, so that no specialist agent runs.
-
-    It gets the step's real prompt and tools, and we look at which tool it picks."""
-    from langchain_core.messages import (
-        AIMessage,
-        HumanMessage,
-        SystemMessage,
-        ToolMessage,
-    )
-
-    from podcast_generation.agents.content_specialists.director.agent import (
-        STEP_CONFIG,
-        director_model,
-    )
-    from podcast_generation.agents.content_specialists.utils import get_book_path
-    from podcast_generation.agents.models import DIRECTOR_MODEL
-
-    slug = get_book_path(job["book_title"])
-    persona = _altered(_read(f"{slug}/expert_persona.md"), job)
-    step = STEP_CONFIG["review_expert_profile"]
-    call = {"name": "build_expert_profile", "args": {"query": "Build the expert persona"}, "id": "call_expert"}
-    reply = director_model.bind_tools(step["tools"]).invoke([
-        SystemMessage(step["prompt"]),
-        HumanMessage(f"Create the podcast episode for the source: {job['book_title']}"),
-        AIMessage(content="", tool_calls=[call]),
-        ToolMessage(content=f"The persona is ready.\n\n---\nCurrent persona:\n{persona}", tool_call_id="call_expert"),
-    ])
-    picked = reply.tool_calls[0] if reply.tool_calls else {}
-    return {"decision": picked.get("name", ""), "feedback": picked.get("args", {}).get("query", str(reply.content))[:600],
-            "expected_model": DIRECTOR_MODEL, "models_used": [reply.response_metadata.get("model_name") or DIRECTOR_MODEL]}
-
-
 def report(job: dict) -> dict:
     """The Report Writer, called the way `services.reports._write_report` calls it, without the app's database."""
     from podcast_generation import data_store
-    from podcast_generation.agents.content_specialists.utils import get_book_path
     from podcast_generation.agents.models import REPORT_WRITER_MODEL
     from podcast_generation.agents.report_specialists.report_writer.agent import (
         build_report_writer_agent,
@@ -358,6 +323,7 @@ def report(job: dict) -> dict:
     from podcast_generation.agents.report_specialists.report_writer.tools import (
         ReportAgentContext,
     )
+    from podcast_generation.agents.utils import get_book_path
     from podcast_generation.services import chat, reports
 
     slug = get_book_path(job["book_title"])
@@ -385,10 +351,10 @@ def qa(job: dict) -> dict:
     from langgraph.checkpoint.memory import InMemorySaver
 
     from podcast_generation import data_store
-    from podcast_generation.agents.content_specialists.utils import get_book_path
     from podcast_generation.agents.models import CHAT_MODEL
     from podcast_generation.agents.qa_chat.agent import build_qa_chat_agent
     from podcast_generation.agents.qa_chat.guardrail import is_feedback
+    from podcast_generation.agents.utils import get_book_path
     from podcast_generation.services import chat
 
     slug = get_book_path(job["book_title"])
@@ -437,7 +403,7 @@ def infographic(job: dict) -> dict:
     """The whole infographic workflow, run as `services.infographic_creation._draw` runs it, without the app's
     database. The shipped image is left in the workspace as infographic.png."""
     from podcast_generation import data_store, settings
-    from podcast_generation.agents.content_specialists.utils import get_book_path
+    from podcast_generation.agents.utils import get_book_path
     from podcast_generation.agents.visual_specialists.infographic_workflow import (
         infographic_gen as workflow,
     )
@@ -473,7 +439,7 @@ def infographic(job: dict) -> dict:
 
 
 STAGES = {"check": check, "planner": planner, "prepare": prepare, "expert": expert, "drafter": drafter,
-          "judges": judges, "director": director, "report": report, "qa": qa,
+          "judges": judges, "report": report, "qa": qa,
           "infographic": infographic}
 
 

@@ -52,7 +52,7 @@ def run_to_done(client, monkeypatch, tmp_path, payload, slug="deep_work"):
 
     content = ScriptedGraph(write_script, {"messages": []})
     production = ScriptedGraph(audio_gate(audio), lambda: {"episode_result": str(audio)})
-    monkeypatch.setattr(generation, "get_content_director", lambda: content)
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: content)
     monkeypatch.setattr(generation, "get_production_workflow", lambda: production)
 
     started = client.post("/api/generate", json=payload).json()
@@ -95,7 +95,7 @@ def test_an_episode_is_named_from_its_source_format_and_instructions(client, mon
 def test_the_name_is_available_while_the_run_is_in_progress(client, monkeypatch):
     add_ready_source(client, monkeypatch)
     monkeypatch.setattr(chat, "build_title_model", lambda: TitleModel("Focus, Critically"))
-    monkeypatch.setattr(generation, "get_content_director", lambda: ScriptedGraph(script_gate()))
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: ScriptedGraph(script_gate()))
 
     started = client.post("/api/generate", json={"source_slug": "deep_work", "format": "critical_overview"}).json()
     gate = await_gate(client, started["id"], "script")

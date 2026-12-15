@@ -50,7 +50,7 @@ def test_the_callback_adds_up_every_priced_call_of_a_run():
 
 
 def test_a_call_made_by_a_nested_agent_with_its_own_config_is_still_counted():
-    """The director runs its sub-agents with `config={"configurable": {...}}` and no callbacks of their own."""
+    """The workflow runs its sub-agents with `config={"configurable": {...}}` and no callbacks of their own."""
     cb = llm_usage.CostCallback()
     inner = model(priced(0.25))
 
@@ -209,13 +209,13 @@ def test_an_episode_run_keeps_what_it_cost_even_when_it_fails_and_adds_the_next_
     add_ready_source(client, monkeypatch)
     monkeypatch.setattr(generation, "digest_book_sync", lambda title, force=False: "ok")
     gate = {"__interrupt__": [Interrupt({"action_requests": [{"description": "Review.\n\n---\n**Jordan:** Hi."}]})]}
-    monkeypatch.setattr(generation, "get_content_director", lambda: CostlyGraph(0.25, then=gate))
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: CostlyGraph(0.25, then=gate))
     job_id = client.post("/api/generate", json={"source_slug": "deep_work"}).json()["id"]
     wait_for(lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "awaiting_approval")
     assert db.one("SELECT llm_cost FROM jobs WHERE id = ?", [job_id])["llm_cost"] == pytest.approx(0.25)
 
-    # the user asks for changes: the director runs again, costs more, then fails
-    monkeypatch.setattr(generation, "get_content_director", lambda: CostlyGraph(0.5, then=RuntimeError("boom")))
+    # the user asks for changes: the workflow runs again, costs more, then fails
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: CostlyGraph(0.5, then=RuntimeError("boom")))
     client.post(f"/api/jobs/{job_id}/decision", json={"approved": False, "feedback": "shorter"})
     wait_for(lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "failed")
 
@@ -471,7 +471,7 @@ def test_an_episodes_naming_and_digest_count_towards_it_along_with_its_graphs(cl
 
     monkeypatch.setattr(generation, "digest_book_sync", digest)
     monkeypatch.setattr(chat, "build_title_model", lambda: ScriptedModel(script=[priced(0.125, "Focus, Critically")]))
-    monkeypatch.setattr(generation, "get_content_director", lambda: CostlyGraph(0.25, then=RuntimeError("boom")))
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: CostlyGraph(0.25, then=RuntimeError("boom")))
 
     job_id = client.post("/api/generate", json={"source_slug": "deep_work", "instructions": "Focus on the rules"}).json()["id"]
     wait_for(lambda: client.get(f"/api/jobs/{job_id}").json()["status"] == "failed")

@@ -8,8 +8,8 @@ from langchain_core.documents import Document
 from langchain_openrouter import ChatOpenRouter
 from openrouter.errors import TooManyRequestsResponseError
 
-from podcast_generation.agents.content_specialists.utils import get_book_path
 from podcast_generation.agents.models import langchain_callbacks, set_span_details, track_call
+from podcast_generation.agents.utils import get_book_path
 
 from .index_version import INDEX_VERSION
 from .store import populate_vector_db, summaries_vector_store

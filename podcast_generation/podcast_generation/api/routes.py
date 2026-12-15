@@ -21,6 +21,7 @@ from podcast_generation.services import (
     reports,
     sources,
 )
+from podcast_generation.settings import MAX_UPLOAD_BYTES
 
 router = APIRouter(prefix="/api")
 
@@ -111,7 +112,8 @@ async def upload_sources(notebook_id: str, files: list[UploadFile]):
     for upload in files:
         name = upload.filename or "upload.pdf"
         try:
-            source = sources.create_source(notebook_id, name, await upload.read())
+            # Read one byte past the limit so an oversized file is refused without being loaded whole.
+            source = sources.create_source(notebook_id, name, await upload.read(MAX_UPLOAD_BYTES + 1))
         except sources.SourceError as exc:
             results.append({"filename": name, "source": None, "error": str(exc)})
             continue

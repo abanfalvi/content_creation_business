@@ -23,7 +23,8 @@ from podcast_generation.services import llm_usage
 from podcast_generation.services.formats import plan_criteria
 
 from ...models import DECISION_JUDGE, SCRIPT_PLANNER_MODEL, prompt_link, track, track_call, versioned_prompt
-from ..utils import checkpointer, get_book_path
+from ...utils import get_book_path
+from ..utils import checkpointer
 from .state import ScriptPlannerState
 
 SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION = versioned_prompt("script_planner/system", Path(__file__).parent / "prompt.md")

@@ -95,7 +95,7 @@ def test_one_episode_from_two_sources_end_to_end(client, monkeypatch, tmp_path, 
 
     content = ScriptedGraph(write_script, {"messages": []})
     production = ScriptedGraph(audio_gate(audio), lambda: {"episode_result": str(audio)})
-    monkeypatch.setattr(generation, "get_content_director", lambda: content)
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: content)
     monkeypatch.setattr(generation, "get_production_workflow", lambda: production)
 
     started = client.post("/api/generate", json={"source_slugs": ["deep_work", "atomic_habits"]})
@@ -129,7 +129,7 @@ def test_starting_a_run_validates_the_sources(client, monkeypatch):
     assert client.post("/api/generate", json={"source_slugs": []}).status_code == 422
     assert client.post("/api/generate", json={"source_slugs": ["deep_work", "nope"]}).status_code == 404
     # the same source twice is one source, so it makes an ordinary single-source run rather than a combined one
-    monkeypatch.setattr(generation, "get_content_director", lambda: ScriptedGraph(script_gate()))
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: ScriptedGraph(script_gate()))
     started = client.post("/api/generate", json={"source_slugs": ["deep_work", "deep_work"]}).json()
     assert started["slug"] == "deep_work" and "sources" not in started["result"]
 

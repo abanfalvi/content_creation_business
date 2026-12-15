@@ -4,18 +4,21 @@ import logging
 import re
 import threading
 
+import magic
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from podcast_generation import data_store
-from podcast_generation.agents.content_specialists.utils import get_book_path
+from podcast_generation.agents.utils import get_book_path
 from podcast_generation.book_preprocessing import source_meta, video
 from podcast_generation.book_preprocessing.pipeline import preprocess_book, preprocess_video, reindex_source
-from podcast_generation.settings import UPLOAD_DIR
+from podcast_generation.settings import MAX_UPLOAD_BYTES, UPLOAD_DIR
 
 from . import db, notebooks
 
 log = logging.getLogger(__name__)
+
+MB = 1024 * 1024
 
 MAX_VIDEO_SECONDS = 8 * 3600  # longer videos are refused before anything is downloaded
 
@@ -46,6 +49,11 @@ def create_source(notebook_id: str, filename: str, data: bytes) -> dict:
     """Validate and store an uploaded PDF in a notebook and register it as `processing`. Call `ingest` to process it."""
     if not filename.lower().endswith(".pdf"):
         raise SourceError(f"{filename}: only PDF files can be added.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise SourceError(f"{filename}: larger than the {MAX_UPLOAD_BYTES // MB} MB limit.", status_code=413)
+    # The extension is chosen by the sender; libmagic looks at the content.
+    if magic.from_buffer(data[:2048], mime=True) != "application/pdf":
+        raise SourceError(f"{filename}: the content is not a PDF.")
     title = title_from_filename(filename)
     slug = get_book_path(title)
     if not slug:

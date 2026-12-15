@@ -11,7 +11,7 @@ from test_generation import (  # noqa: F401  (digests is an autouse fixture: it 
     script_gate,
 )
 
-from podcast_generation.agents.content_specialists.director import tools as director_tools
+from podcast_generation.agents.content_specialists import script_workflow
 from podcast_generation.agents.content_specialists.script_drafter_agent import revision_loop
 from podcast_generation.agents.content_specialists.script_planner_agent import agent as planner
 from podcast_generation.services import formats, generation
@@ -160,7 +160,7 @@ def test_the_structure_judge_is_given_the_word_count():
     assert revision_loop._length_report("no turns here") is None
 
 
-# --- the agents are given the brief by code, not by the director model ---------------------------
+# --- the agents are given the brief by code, not by a model in between ---------------------------
 
 class FakeAgent:
     def __init__(self):
@@ -171,34 +171,65 @@ class FakeAgent:
         return {"messages": [SimpleNamespace(content="done")]}
 
 
-def test_the_director_hands_the_brief_to_the_expert_builder_the_planner_and_the_drafter(monkeypatch):
+def test_the_workflow_hands_the_brief_to_the_expert_builder_the_planner_and_the_drafter(monkeypatch):
     expert, planner_agent, drafter = FakeAgent(), FakeAgent(), FakeAgent()
-    monkeypatch.setattr(director_tools, "expert_builder_agent", expert)
-    monkeypatch.setattr(director_tools, "script_planner_agent", planner_agent)
-    monkeypatch.setattr(director_tools, "script_drafter_agent", drafter)
+    monkeypatch.setattr(script_workflow, "expert_builder_agent", expert)
+    monkeypatch.setattr(script_workflow, "script_planner_agent", planner_agent)
+    monkeypatch.setattr(script_workflow, "script_drafter_agent", drafter)
     folder = DATA_DIR / "deep_work"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "expert_persona.md").write_text("Dr. Sam", encoding="utf-8")
     (folder / "script_plan.md").unlink(missing_ok=True)
-    runtime = SimpleNamespace(state={"book_title": "Deep Work"}, store=None, tool_call_id="call-1",
-                              execution_info=SimpleNamespace(thread_id="job-1"))
-    build, draft = director_tools.DirectorTools.call_expert_builder_agent.func, director_tools.DirectorTools.call_script_drafter_agent.func
 
-    # a plain run: the queries are exactly what the director wrote
-    build("Build the expert", runtime)
-    draft("Draft it", runtime)
-    assert expert.inputs == ["Build the expert"] and drafter.inputs == ["Draft it"]
+    # a plain run: the planner runs because no plan exists yet
+    script_workflow.call_expert_builder_agent("Deep Work", "job-1")
+    script_workflow.call_script_drafter_agent("Deep Work", "job-1")
+    assert expert.inputs == ["Build the expert persona for the source: Deep Work"]
     assert planner_agent.inputs == ["Plan the script for the next book: Deep Work"]
+    assert drafter.inputs == ["Draft the episode script for the source: Deep Work"]
 
     # a run with a brief: all three get it appended, including a re-plan after the user rejected the script
     formats.write_brief("deep_work", formats.get_format("debate"), "For managers")
     expert.inputs.clear(), planner_agent.inputs.clear(), drafter.inputs.clear()
-    build("Build the expert", runtime)
-    draft("Revise the intro", runtime, replan=True)
+    script_workflow.call_expert_builder_agent("Deep Work", "job-1")
+    script_workflow.call_script_drafter_agent("Deep Work", "job-1", feedback="Revise the intro")
     for sent in (expert.inputs[0], planner_agent.inputs[0], drafter.inputs[0]):
-        assert "## Episode format: Debate" in sent and sent.rstrip().endswith("For managers")
-    assert expert.inputs[0].startswith("Build the expert") and drafter.inputs[0].startswith("Revise the intro")
+        assert "## Episode format: Debate" in sent and "For managers" in sent
+    assert expert.inputs[0].startswith("Build the expert persona for the source: Deep Work")
     assert "Revise the intro" in planner_agent.inputs[0]  # the re-plan keeps the reason it was asked for
+    assert "Revise the intro" in drafter.inputs[0]  # the drafter is told what the user rejected
+
+
+def test_rejection_feedback_decides_whether_the_plan_is_rebuilt(monkeypatch):
+    planner_agent, drafter = FakeAgent(), FakeAgent()
+    monkeypatch.setattr(script_workflow, "script_planner_agent", planner_agent)
+    monkeypatch.setattr(script_workflow, "script_drafter_agent", drafter)
+    folder = DATA_DIR / "deep_work"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "script_plan.md").write_text("# The plan", encoding="utf-8")
+
+    judged = {}
+    class Answer:  # stands in for DecisionsNoulAnswer, which the code below is patched to accept
+        def __init__(self, noul):
+            self.noul = noul
+    class Response:
+        def __init__(self, noul):
+            self.answers = {"replan_needed": Answer(noul)}
+    monkeypatch.setattr(script_workflow, "DecisionsNoulAnswer", Answer)
+    monkeypatch.setattr(script_workflow, "_judge_replan", lambda state: judged.update(state) or Response(0.9))
+
+    # the judge says the plan is the problem: the planner re-runs with the reason, the drafter still gets the feedback
+    script_workflow.call_script_drafter_agent("Deep Work", "job-1", feedback="Covers the wrong ideas")
+    assert judged["feedback"] == "Covers the wrong ideas" and judged["script_plan"] == "# The plan"
+    assert "needs rework" in planner_agent.inputs[0] and "Covers the wrong ideas" in planner_agent.inputs[0]
+    assert "Covers the wrong ideas" in drafter.inputs[0]
+
+    # the judge says only the writing is the problem: the plan is kept, so the planner does not re-run
+    planner_agent.inputs.clear()
+    drafter.inputs.clear()
+    monkeypatch.setattr(script_workflow, "_judge_replan", lambda state: Response(0.1))
+    script_workflow.call_script_drafter_agent("Deep Work", "job-1", feedback="Tighten the intro")
+    assert planner_agent.inputs == []
+    assert "Tighten the intro" in drafter.inputs[0]
 
 
 # --- the API ---------------------------------------------------------------------------------------
@@ -224,7 +255,7 @@ def test_generate_checks_the_format_and_the_instructions_before_doing_anything(c
 def test_a_run_in_a_format_gets_its_brief_and_a_plain_run_does_not(client, monkeypatch):
     add_ready_source(client, monkeypatch)
     content = ScriptedGraph(script_gate(), script_gate())
-    monkeypatch.setattr(generation, "get_content_director", lambda: content)
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: content)
 
     started = client.post("/api/generate", json={"source_slug": "deep_work", "format": "debate", "instructions": " For managers "})
 
@@ -239,7 +270,7 @@ def test_a_run_in_a_format_gets_its_brief_and_a_plain_run_does_not(client, monke
 def test_a_custom_run_needs_its_description_and_carries_it_into_the_brief(client, monkeypatch):
     add_ready_source(client, monkeypatch)
     content = ScriptedGraph(script_gate())
-    monkeypatch.setattr(generation, "get_content_director", lambda: content)
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: content)
 
     refused = client.post("/api/generate", json={"source_slug": "deep_work", "format": "custom", "instructions": "Light"})
     assert refused.status_code == 422 and "needs a description" in refused.json()["detail"] and not BRIEF.exists()
@@ -256,7 +287,7 @@ def test_a_custom_run_needs_its_description_and_carries_it_into_the_brief(client
 
 def test_a_plain_run_is_the_default_format_without_a_brief(client, monkeypatch):
     add_ready_source(client, monkeypatch)
-    monkeypatch.setattr(generation, "get_content_director", lambda: ScriptedGraph(script_gate()))
+    monkeypatch.setattr(generation, "get_script_workflow", lambda: ScriptedGraph(script_gate()))
 
     started = client.post("/api/generate", json={"source_slug": "deep_work"}).json()
 

@@ -15,8 +15,8 @@ from podcast_generation import data_store
 from podcast_generation.services.formats import read_brief
 
 from ...models import EVALUATOR_MODEL, link_prompts, set_span_details, versioned_prompt
+from ...utils import get_book_path, split_turns
 from ..shared_tools import SharedContentTools
-from ..utils import get_book_path, split_turns
 
 log = logging.getLogger(__name__)
 

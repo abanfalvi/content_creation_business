@@ -11,7 +11,7 @@ from podcast_generation.book_preprocessing.source_meta import NOT_INDEXED_NOTE, 
 from podcast_generation.book_preprocessing.store import vector_store
 from podcast_generation.reranker import OpenRouterRerank
 
-from .utils import get_book_path
+from ..utils import get_book_path
 
 
 class SharedContentTools:
