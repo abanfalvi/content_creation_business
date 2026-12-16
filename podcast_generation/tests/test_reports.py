@@ -392,6 +392,26 @@ def test_a_restart_fails_the_reports_that_were_running(client):
     assert reports.require_report("done")["status"] == "done"
 
 
+def test_a_report_queued_before_a_restart_is_not_written_once_it_was_failed(client, monkeypatch):
+    from podcast_generation import worker
+
+    written = []
+
+    async def fake_write(report, *args):
+        written.append(report["id"])
+
+    monkeypatch.setattr(reports, "_write_report", fake_write)
+    insert_report(client, "failed", status="running")
+    insert_report(client, "live", status="running")
+    reports._set("failed", status="failed", error="Interrupted by a server restart. Start it again.")
+
+    for report_id in ("failed", "live"):
+        worker.write_report.call_local(report_id, "briefing_doc", "", "")
+
+    assert written == ["live"]
+    assert reports.require_report("failed")["status"] == "failed"
+
+
 # --- the notebook ----------------------------------------------------------------------------------
 
 def test_the_notebook_counts_its_reports(client):

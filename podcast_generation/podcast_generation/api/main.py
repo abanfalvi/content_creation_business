@@ -29,10 +29,6 @@ async def lifespan(app: FastAPI):
     cfg = load_settings()  # required keys are checked here, at boot, not halfway through a job
     warn_missing_optional(cfg, log)
     db.init()
-    sources.recover_interrupted()
-    generation.recover_interrupted()
-    reports.recover_interrupted()
-    infographic_creation.recover_interrupted()
     figures.recover_interrupted()
     reindex.warn_if_stale()
     app.state.chat = chat.ChatEngine()  # connects to its checkpoint database on first use

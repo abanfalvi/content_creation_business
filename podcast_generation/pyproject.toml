@@ -53,6 +53,7 @@ dependencies = [
     # renders SVG to PNG for the diagram creator and the chat agent
     "resvg-py==0.5.0",
     "html5lib>=1.1",
+    "huey==3.5.5",  # background jobs run in a separate worker process, queued in a SQLite file
 ]
 
 [dependency-groups]

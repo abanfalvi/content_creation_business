@@ -13,6 +13,8 @@ os.environ["OPIK_TRACK_DISABLE"] = "true"
 for key in ("OPENROUTER_API_KEY", "DATALAB_API_KEY"):
     os.environ[key] = "test"
 os.environ["CHAT_CONTEXT_WINDOW"] = "100000"  # no model-list lookup over the network
+os.environ["CHROMA_HOST"] = ""  # the test home's own folder, no Chroma server
+os.environ["ENVIRONMENT"] = "pytest"  # background jobs run in the call that queues them (Huey's immediate mode)
 
 import io  # noqa: E402
 import time  # noqa: E402

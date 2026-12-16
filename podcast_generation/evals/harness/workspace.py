@@ -30,6 +30,7 @@ def worker_env(home: Path) -> dict[str, str]:
     env.update(os.environ)
     env["PODCAST_HOME"] = str(home)
     env["DATA_STORE"] = ""  # empty rather than removed, so that no .env can fill it back in
+    env["CHROMA_HOST"] = ""  # the workspace's own search index, not the app's Chroma server
     env["OPIK_PROJECT_NAME"] = EVAL_PROJECT
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"  # so worker.log shows progress while the run is going

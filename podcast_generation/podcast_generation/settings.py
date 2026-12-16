@@ -26,6 +26,7 @@ MCP_TOKEN_PATH = PROJECT_ROOT / ".mcp_tokens.json"  # cached OAuth tokens for th
 UPLOAD_DIR = PROJECT_ROOT / "uploads"               # source PDFs as uploaded in the web app
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024  # per uploaded source PDF
 APP_DB_PATH = PROJECT_ROOT / "app.db"              # web app records: sources, chat sessions, jobs, episodes
+QUEUE_DB_PATH = PROJECT_ROOT / "queue.db"          # background jobs waiting for the worker (Huey)
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"  # built React app, served by the API when present
 
 # E2B sandbox template the audio engineer agent edits in (Remotion pre-installed).
@@ -89,6 +90,8 @@ class Settings(BaseSettings):
     chat_context_window: int | None = None          # overrides the chat model's context window
     podcast_host: str = "127.0.0.1"
     podcast_port: int = 8000
+    chroma_host: str = "localhost"                  # the Chroma server; empty opens CHROMA_DIR directly (one process only)
+    chroma_port: int = 8001                         # not Chroma's default 8000, which is the API's port
 
 
 def load_settings() -> Settings:

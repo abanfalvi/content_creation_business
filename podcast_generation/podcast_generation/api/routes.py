@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from podcast_generation import data_store
+from podcast_generation import data_store, worker
 from podcast_generation.agents.visual_specialists.demo_creator.demo_launch_script import DEMO_POLICY
 from podcast_generation.services import (
     chat,
@@ -27,16 +27,6 @@ router = APIRouter(prefix="/api")
 
 # A user-chosen name for a notebook or a chat: surrounding spaces are dropped, and it cannot end up empty.
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-
-# Background work started by a request. Tasks are only weakly referenced by the loop, so hold them here.
-_tasks: set[asyncio.Task] = set()
-
-# To protect the ongoing task against garbage collection
-def spawn(coro: Awaitable) -> None:
-    task = asyncio.create_task(coro)
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
-
 
 def in_thread(fn: Callable, *args) -> Awaitable:
     return asyncio.to_thread(fn, *args)
@@ -117,7 +107,7 @@ async def upload_sources(notebook_id: str, files: list[UploadFile]):
         except sources.SourceError as exc:
             results.append({"filename": name, "source": None, "error": str(exc)})
             continue
-        spawn(in_thread(sources.ingest, source["slug"]))
+        await in_thread(worker.ingest_source, source["slug"])
         results.append({"filename": name, "source": source, "error": None})
     return results
 
@@ -134,7 +124,7 @@ async def add_youtube_source(notebook_id: str, body: YouTubeSource):
         source = await in_thread(sources.create_video_source, notebook_id, body.url)  # asks YouTube about the video
     except sources.SourceError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
-    spawn(in_thread(sources.ingest, source["slug"]))
+    await in_thread(worker.ingest_source, source["slug"])
     return source
 
 
@@ -312,7 +302,7 @@ class DecisionRequest(BaseModel):
 async def generate(body: GenerateRequest):
     slugs = body.source_slugs or ([body.source_slug] if body.source_slug else [])
     job = generation.start_generation(slugs, body.format, body.instructions, body.format_description)
-    spawn(in_thread(generation.advance, job["id"]))
+    await in_thread(worker.advance_job, job["id"])
     return generation.describe(job)
 
 
@@ -345,7 +335,7 @@ def delete_job(job_id: str):
 @router.post("/jobs/{job_id}/decision", status_code=202)
 async def decide(job_id: str, body: DecisionRequest):
     job = generation.submit_decision(job_id, body.approved, body.feedback)
-    spawn(in_thread(generation.advance, job_id, {"approved": body.approved, "feedback": body.feedback}))
+    await in_thread(worker.advance_job, job_id, {"approved": body.approved, "feedback": body.feedback})
     return generation.describe(job)
 
 
@@ -428,7 +418,7 @@ async def create_report(notebook_id: str, body: GenerateRequest):
     """Start a report from the selected sources. It is written in the background: poll the list for its status."""
     slugs = body.source_slugs or ([body.source_slug] if body.source_slug else [])
     row, fmt, instructions, description = reports.start_report(notebook_id, slugs, body.format, body.instructions, body.format_description)
-    spawn(reports.run_report(row["id"], fmt, instructions, description))
+    await in_thread(worker.write_report, row["id"], fmt.id, instructions, description)
     return _report(row)
 
 
@@ -468,7 +458,7 @@ async def create_infographic(notebook_id: str, body: GenerateRequest):
     for another pass until it is good): poll the list for its status and stage. `instructions` only steers the design."""
     slugs = body.source_slugs or ([body.source_slug] if body.source_slug else [])
     row = infographic_creation.start_infographic_generation(notebook_id, slugs, body.aspect_ratio, body.instructions)
-    spawn(in_thread(infographic_creation.generate_infographic, row["id"]))
+    await in_thread(worker.make_infographic, row["id"])
     return _infographic(row)
 
 

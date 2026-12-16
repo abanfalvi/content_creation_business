@@ -239,9 +239,10 @@ script line, so lookups run in a small thread pool). Totals are stored per noteb
 - Generating an episode is a *job*. Its id is the LangGraph thread id of the content workflow, and each specialist gets a
   child thread such as `<id>::expert_builder`. A job runs content, then production, pausing only at the script's human gate.
 - Human gates are LangGraph interrupts. The Studio panel shows the script and sends your decision back,
-  which resumes the graph. A job waiting for your approval survives a server restart; one that was mid-run does not
-  (it is marked failed and can be started again). Each new run starts from a fresh persona, plan and script; the
-  previous ones are moved to `data/<slug>/archive/`.
+  which resumes the graph. Jobs, reports, infographics and source ingestion run in the worker process, so they survive
+  an API restart. A job waiting for your approval also survives a worker restart; one that was mid-run does not (the
+  worker marks it failed when it starts, and it can be started again). Each new run starts from a fresh persona, plan
+  and script; the previous ones are moved to `data/<slug>/archive/`.
 - Models are chosen per agent in [models.py](podcast_generation/agents/models.py). Several agents have fallback models
   that take over if the primary one fails.
 
@@ -271,6 +272,7 @@ podcast_generation/
   book_preprocessing/          pdf_parsing, video (yt-dlp + speech-to-text), source_meta, toc, chunking, context,
                                embeddings, store (Chroma), digest, index_version, combined, pipeline
   settings.py                  where everything lives on disk (data/, checkpoints/, skills/...) and .env loading
+  worker.py                    the Huey queue (queue.db) and the background jobs the worker process runs
   data_store.py                local folder or Hugging Face bucket backend for data/
   media.py                     lazy ffmpeg / pydub setup
   reranker.py                  rerank adapter used by the search tools
@@ -350,8 +352,9 @@ keys at startup (and logs which optional integrations are not configured) instea
 | `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_CONSOLE_LOGGING_LEVEL` | tracing (Opik is configured from the environment; the project name `podcast_generation` is set in `settings.py`) |
 | `DATA_STORE` | optional: `hf://buckets/<namespace>/<bucket>[/<prefix>]` to keep `data/` in a Hugging Face bucket instead of the local folder (see below) |
 
-The server also reads `PODCAST_HOST` / `PODCAST_PORT` (default `127.0.0.1:8000`). `CHAT_CONTEXT_WINDOW` optionally
-overrides the chat model's context-window size.
+The server also reads `PODCAST_HOST` / `PODCAST_PORT` (default `127.0.0.1:8000`) and `CHROMA_HOST` / `CHROMA_PORT` (default `localhost:8001`, the Chroma server; an empty
+`CHROMA_HOST` opens `podcast_books_db/` directly, which is only safe when a single process uses it, as tests and
+evals do). `CHAT_CONTEXT_WINDOW` optionally overrides the chat model's context-window size.
 
 ### Keeping `data/` in a Hugging Face bucket
 
@@ -366,9 +369,30 @@ cache.
 
 ## Usage
 
+Background jobs (ingestion, episodes, reports, infographics) are queued in `queue.db`, a SQLite file, and run by a
+separate [Huey](https://huey.readthedocs.io/) worker process. The search index (`podcast_books_db/`) is served by a Chroma
+server, so the worker's writes are visible to the API's searches at once: a process that opens the folder itself
+keeps its own view of it. One command starts Chroma, the worker and the API together (run `npm install` once
+first, for [concurrently](https://github.com/open-cli-tools/concurrently)):
+
 ```bash
-uv run podcast-server        # then open http://127.0.0.1:8000
+npm start                    # then open http://127.0.0.1:8000
 ```
+
+Their logs share the terminal, prefixed `[chroma]`, `[worker]` and `[api]`. If one of them stops, the others are
+stopped too, so nothing is left running in the background. The three commands it runs (see `package.json`) can
+also be started by hand, each in its own terminal:
+
+```bash
+uv run chroma run --path podcast_books_db --port 8001
+uv run huey_consumer podcast_generation.worker.huey -k thread -w 4 -m 1
+uv run podcast-server
+```
+
+Run exactly one worker process. When it starts it marks every job still `running` as failed, which would also fail
+the live jobs of a second worker. `-w` is how many jobs run at once (as threads; `-k thread` also works on Windows),
+and `-m 1` lets an idle worker wait at most a second before it looks at the queue again. The worker takes about as
+long to start as the API: a job queued meanwhile waits in `queue.db` and runs once it is up.
 
 1. **Create a notebook** on the home page and open it.
 2. **Add sources.** Click *Add sources*, drop one or more PDFs, and wait for each to finish processing (a progress
@@ -383,8 +407,10 @@ uv run podcast-server        # then open http://127.0.0.1:8000
    - *Write report* — pick a report format; the markdown appears in the list when done (no approval).
    - *Create infographic* — pick an aspect ratio; poll the list while the critic loop draws and reviews it.
 
-For development, run the API (`uv run podcast-server`) and the UI dev server (`cd frontend && npm run dev`, with
-hot reload at http://localhost:5173, proxying `/api` to the API) side by side. Run the tests with `uv run pytest`.
+For development, `npm run dev` starts the same three plus the UI dev server (hot reload at http://localhost:5173,
+proxying `/api` to the API). Run the tests with
+`uv run pytest`; they run each background job in the call that queues it (Huey's immediate mode) and open their own search index,
+so they need neither a worker nor Chroma.
 
 The host is always called "Jordan" in scripts (the TTS voice map in `speech_generation.py` is keyed on that name).
 The expert is anonymous and labelled "Expert"; the label is read from the script, so older scripts with a named expert

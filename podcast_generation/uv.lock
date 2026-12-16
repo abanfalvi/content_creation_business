@@ -1400,6 +1400,15 @@ wheels = [
 ]
 
 [[package]]
+name = "huey"
+version = "3.5.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/cc/75/51da4e5388f27a5a32f5a81059a8a3f607c4bc1af82bb506294ef8f7a474/huey-3.5.5.tar.gz", hash = "sha256:27ad6ea17379603f3f6e97e71771f94ffbf74484dd5b73b9472c9f2bab8d884e", size = 624444, upload-time = "2026-12-11T03:58:28.709Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8a/64/98a3d8a26dc6625b081798d39beea47f72763855536bfc90626a040cd1ae/huey-3.5.5-py3-none-any.whl", hash = "sha256:753d8b45b5a1c4051260a4083c2a69fd1ad67fa6828399a853e90a94e5a9fa7d", size = 138251, upload-time = "2026-12-11T03:58:27.618Z" },
+]
+
+[[package]]
 name = "huggingface-hub"
 version = "2.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2966,6 +2975,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "hdbscan" },
     { name = "html5lib" },
+    { name = "huey" },
     { name = "huggingface-hub" },
     { name = "langchain" },
     { name = "langchain-chroma" },
@@ -3021,6 +3031,7 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.162.5" },
     { name = "hdbscan", specifier = "==0.8.44" },
     { name = "html5lib", specifier = ">=1.1" },
+    { name = "huey", specifier = "==3.5.5" },
     { name = "huggingface-hub", specifier = "==2.5.0" },
     { name = "langchain", specifier = "==1.4.9" },
     { name = "langchain-chroma", specifier = "==1.1.0" },

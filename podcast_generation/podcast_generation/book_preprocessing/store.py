@@ -6,10 +6,11 @@ starts empty instead of mixing its vectors with the old ones; collections of an 
 import logging
 from typing import List
 
-from podcast_generation.settings import CHROMA_DIR
+from podcast_generation.settings import CHROMA_DIR, load_settings
 
 log = logging.getLogger(__name__)
 
+import chromadb
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from tqdm import tqdm
@@ -19,17 +20,29 @@ from podcast_generation.agents.utils import get_book_path
 from .embeddings import OpenRouterEmbedding
 from .index_version import collection_name
 
+
+def _client() -> chromadb.ClientAPI:
+    """The Chroma server that the API and the worker share. A client that opens the folder itself keeps its own view
+    and misses what another process writes, so the folder is opened directly only by single-process runs (tests,
+    evals), which set CHROMA_HOST empty."""
+    cfg = load_settings()
+    if cfg.chroma_host:
+        return chromadb.HttpClient(host=cfg.chroma_host, port=cfg.chroma_port)
+    return chromadb.PersistentClient(path=str(CHROMA_DIR))
+
+
 embeddings = OpenRouterEmbedding()
+_chroma = _client()
 vector_store = Chroma(
     collection_name=collection_name("books_for_podcast"),
     embedding_function=embeddings,
-    persist_directory=str(CHROMA_DIR),
+    client=_chroma,
 )
 
 summaries_vector_store = Chroma(
     collection_name=collection_name("books_for_podcast_level_summaries"),
     embedding_function=embeddings,
-    persist_directory=str(CHROMA_DIR),
+    client=_chroma,
 )
 
 

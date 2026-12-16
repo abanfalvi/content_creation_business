@@ -37,7 +37,9 @@ assets/PROJECT.md
 # Web app runtime state and build output
 uploads/
 app.db*
+queue.db*
 frontend/node_modules/
+node_modules/
 frontend/dist/
 # LLM evals: fixtures hold source text, runs hold outputs
 evals/fixtures/

@@ -1,0 +1,11 @@
+{
+  "name": "level-up-lab",
+  "private": true,
+  "scripts": {
+    "start": "concurrently -k -n chroma,worker,api -c blue,magenta,green \"uv run chroma run --path podcast_books_db --port 8001\" \"uv run huey_consumer podcast_generation.worker.huey -k thread -w 4 -m 1\" \"uv run podcast-server\"",
+    "dev": "concurrently -k -n chroma,worker,api,ui -c blue,magenta,green,yellow \"uv run chroma run --path podcast_books_db --port 8001\" \"uv run huey_consumer podcast_generation.worker.huey -k thread -w 4 -m 1\" \"uv run podcast-server\" \"npm --prefix frontend run dev\""
+  },
+  "devDependencies": {
+    "concurrently": "9.2.5"
+  }
+}

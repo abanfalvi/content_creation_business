@@ -167,6 +167,7 @@ def init(path=None) -> None:
             _conn.close()
         _conn = sqlite3.connect(path or APP_DB_PATH, check_same_thread=False)
         _conn.row_factory = sqlite3.Row
+        _conn.execute("PRAGMA journal_mode=WAL")  # the API and the worker process both write this database
         _conn.executescript(_SCHEMA)
         _conn.executescript(_PREFERENCES_SCHEMA)
         _migrate(_conn)
